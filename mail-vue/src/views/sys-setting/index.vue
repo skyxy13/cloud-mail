@@ -612,11 +612,13 @@
       </el-dialog>
       <el-dialog v-model="storageLimitShow" :title="$t('accountStorageLimit')" width="460">
         <form @submit.prevent>
-          <div class="quota-row">
-            <span class="quota-domain">{{ $t('accountStorageLimit') }}</span>
-            <el-input-number v-model="storageLimitForm.limit" :min="0" :max="1048576" :step="50"
-                             controls-position="right" size="small"/>
-            <span class="quota-used">MB</span>
+          <div class="storage-row">
+            <div class="storage-row-label">{{ $t('accountStorageLimit') }}（MB）</div>
+            <div class="storage-row-control">
+              <el-input-number v-model="storageLimitForm.limit" :min="0" :max="1048576" :step="50"
+                               controls-position="right" size="small" class="storage-row-input"/>
+              <span class="storage-row-unit">0 = {{ $t('unlimited') }}</span>
+            </div>
           </div>
           <div class="provider-tip">{{ $t('accountStorageLimitDesc') }}</div>
           <el-button type="primary" :loading="settingLoading" @click="saveStorageLimit">{{ $t('save') }}</el-button>
@@ -2600,6 +2602,41 @@ function editSetting(settingForm, refreshStatus = true) {
   font-size: 12px;
   opacity: 0.6;
   margin: 6px 0 0;
+}
+
+.storage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.storage-row-label {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--el-text-color-regular);
+  word-break: break-word;
+}
+
+.storage-row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* el-input-number 自带固定宽度，这里跟着容器自适应，避免右侧文字被挤掉 */
+.storage-row-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto !important;
+}
+
+.storage-row-unit {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .quota-row {
