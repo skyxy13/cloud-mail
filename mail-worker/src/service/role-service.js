@@ -11,6 +11,41 @@ import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n.js';
 import emailUtils from '../utils/email-utils';
 
+// 各域名可添加邮箱数：接受对象或 JSON 字符串，统一成 {域名: 正整数}，0/负数/非法值表示该域名不限
+function normalizeDomainAccountLimit(value) {
+	let source = value;
+	if (typeof source === 'string') {
+		try {
+			source = JSON.parse(source || '{}');
+		} catch (e) {
+			source = {};
+		}
+	}
+	if (!source || typeof source !== 'object') return {};
+
+	const result = {};
+	Object.keys(source).forEach(domain => {
+		const key = String(domain).replace(/^@/, '').trim().toLowerCase();
+		const limit = Number(source[domain]);
+		if (!key || !Number.isFinite(limit) || limit <= 0) return;
+		result[key] = Math.floor(limit);
+	});
+	return result;
+}
+
+function parseDomainAccountLimit(value) {
+	if (value && typeof value === 'object') return normalizeDomainAccountLimit(value);
+	return normalizeDomainAccountLimit(value || '{}');
+}
+
+// 读出来的角色行把 JSON 字段转成对象，调用方（account-service / domain-service）直接用
+function withParsedLimit(roleRow) {
+	if (roleRow) {
+		roleRow.domainAccountLimit = parseDomainAccountLimit(roleRow.domainAccountLimit);
+	}
+	return roleRow;
+}
+
 const roleService = {
 
 	async add(c, params, userId) {
@@ -32,6 +67,8 @@ const roleService = {
 		banEmail = banEmail.join(',');
 
 		availDomain = availDomain.join(',');
+
+		params.domainAccountLimit = JSON.stringify(normalizeDomainAccountLimit(params.domainAccountLimit));
 
 		roleRow = await orm(c).insert(role).values({...params, banEmail, availDomain, userId}).returning().get();
 
@@ -56,6 +93,7 @@ const roleService = {
 		roleList.forEach(role => {
 			role.banEmail = role.banEmail.split(",").filter(item => item !== "");
 			role.availDomain = role.availDomain.split(",").filter(item => item !== "");
+			role.domainAccountLimit = parseDomainAccountLimit(role.domainAccountLimit);
 			role.permIds = permList.filter(perm => perm.roleId === role.roleId).map(perm => perm.permId);
 		});
 
@@ -81,6 +119,8 @@ const roleService = {
 		banEmail = banEmail.join(',')
 
 		availDomain = availDomain.join(',')
+
+		params.domainAccountLimit = JSON.stringify(normalizeDomainAccountLimit(params.domainAccountLimit));
 
 		await orm(c).update(role).set({...params, banEmail, availDomain}).where(eq(role.roleId, roleId)).run();
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();
@@ -132,8 +172,9 @@ const roleService = {
 		await orm(c).update(role).set({ isDefault: 1 }).where(eq(role.roleId, params.roleId)).run();
 	},
 
-	selectById(c, roleId) {
-		return orm(c).select().from(role).where(eq(role.roleId, roleId)).get();
+	async selectById(c, roleId) {
+		const roleRow = await orm(c).select().from(role).where(eq(role.roleId, roleId)).get();
+		return withParsedLimit(roleRow);
 	},
 
 	selectByIdsHasPermKey(c, types, permKey) {
@@ -150,9 +191,19 @@ const roleService = {
 			.where(and(eq(perm.permKey, permKey), eq(role.sendType, sendType))).all();
 	},
 
-	selectByUserId(c, userId) {
-		return orm(c).select(role).from(user).leftJoin(role, eq(role.roleId, user.type)).where(eq(user.userId, userId)).get();
+	async selectByUserId(c, userId) {
+		const roleRow = await orm(c).select(role).from(user).leftJoin(role, eq(role.roleId, user.type)).where(eq(user.userId, userId)).get();
+		return withParsedLimit(roleRow);
 	},
+
+	// 某域名下允许添加的邮箱数量（0 表示该域名不限）
+	domainAccountLimitOf(roleRow, domain) {
+		const limits = parseDomainAccountLimit(roleRow?.domainAccountLimit);
+		return Number(limits[String(domain || '').toLowerCase()]) || 0;
+	},
+
+	parseDomainAccountLimit,
+	normalizeDomainAccountLimit,
 
 	hasAvailDomainPerm(availDomain, email) {
 

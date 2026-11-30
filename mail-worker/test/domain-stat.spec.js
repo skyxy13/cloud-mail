@@ -9,6 +9,7 @@ import role from '../src/entity/role';
 import { eq } from 'drizzle-orm';
 import settingService from '../src/service/setting-service';
 import domainService from '../src/service/domain-service';
+import accountService from '../src/service/account-service';
 import KvConst from '../src/const/kv-const';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -108,6 +109,40 @@ describe('domain stat', () => {
 
 		// 还原角色上限
 		await orm(ctx).update(role).set({ accountCount: roleRow.accountCount }).where(eq(role.roleId, roleRow.roleId)).run();
+	});
+
+	it('按域名限制邮箱数量：超过角色配置的域名上限时不允许添加', async () => {
+		const c = makeContext();
+		const roleRow = await orm(c).insert(role).values({
+			name: 'limit-role', key: null, banEmail: '', banEmailType: 0, availDomain: '',
+			sort: 0, isDefault: 0, sendType: 'count', sendCount: 0, accountCount: 10,
+			domainAccountLimit: JSON.stringify({'example.com': 1})
+		}).returning().get();
+
+		const userRow = await orm(c).insert(user).values({
+			email: 'domain-limit@example.com', password: 'x', salt: 's', type: roleRow.roleId
+		}).returning().get();
+
+		await orm(c).insert(account).values({
+			email: 'domain-limit@example.com', name: 'domain-limit', userId: userRow.userId,
+			status: 0, allReceive: 0, sort: 0, isDel: 0
+		}).run();
+
+		// example.com 已达上限（1 个）
+		await expect(accountService.add(c, { email: 'second@example.com', token: '' }, userRow.userId))
+			.rejects.toThrow(/at most 1 mailbox|最多只能添加 1 个/);
+
+		// 其它域名不受该配置影响
+		const added = await accountService.add(c, { email: 'other@example2.com', token: '' }, userRow.userId);
+		expect(added.email).toBe('other@example2.com');
+
+		// 域名统计里体现该上限与原因
+		const stat = await domainService.stat(makeContext(), userRow.userId);
+		const byDomain = Object.fromEntries(stat.domains.map(item => [item.domain, item]));
+		expect(byDomain['example.com']).toMatchObject({
+			domainAccountLimit: 1, addable: false, reason: 'domainAccountLimitReached'
+		});
+		expect(byDomain['example2.com']).toMatchObject({ domainAccountLimit: 0, addable: true });
 	});
 
 	it('marks domains outside role availDomain as not addable', async () => {

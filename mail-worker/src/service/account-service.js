@@ -79,6 +79,16 @@ const accountService = {
 				throw new BizError(t('noDomainPermAdd'),403)
 			}
 
+			// 权限里按域名配置的可添加邮箱数量（0 或不配表示该域名不限）
+			const domain = emailUtils.getDomain(email);
+			const domainLimit = roleService.domainAccountLimitOf(roleRow, domain);
+			if (domainLimit > 0) {
+				const domainUsed = await accountService.countUserAccountByDomain(c, userId, domain);
+				if (domainUsed >= domainLimit) {
+					throw new BizError(t('domainAccountLimit', { domain, limit: domainLimit, used: domainUsed }), 403);
+				}
+			}
+
 		}
 
 		let addVerifyOpen = false
@@ -208,6 +218,18 @@ const accountService = {
 			))
 			.groupBy(account.userId)
 		return result;
+	},
+
+	// 某用户名下某个域名的邮箱数量（正常状态）
+	async countUserAccountByDomain(c, userId, domain) {
+		const { num } = await orm(c).select({ num: count() }).from(account).where(
+			and(
+				eq(account.userId, userId),
+				eq(account.isDel, isDel.NORMAL),
+				sql`lower(substr(${account.email}, instr(${account.email}, '@') + 1)) = ${String(domain || '').toLowerCase()}`
+			)
+		).get();
+		return num;
 	},
 
 	async countUserAccount(c, userId) {

@@ -58,6 +58,8 @@ const domainService = {
 			const backup = entry?.backup;
 			const inConfig = configDomains.includes(domain);
 			const domainAllowed = isAdmin || roleService.hasAvailDomainPerm(availDomain, 'probe@' + domain);
+			// 权限里按域名配的可添加邮箱数量（0 表示该域名不限）
+			const domainAccountLimit = isAdmin ? 0 : roleService.domainAccountLimitOf(roleRow, domain);
 			const quotaLimit = Number(quotaMap[domain]) || 0;
 
 			// 是否可以在这个域名下再添加邮箱，附带给前端的不可用原因
@@ -72,6 +74,9 @@ const domainService = {
 			} else if (!addEmailOpen || !manyEmailOpen) {
 				addable = false;
 				reason = 'addEmailClosed';
+			} else if (domainAccountLimit > 0 && (countByDomain[domain] || 0) >= domainAccountLimit) {
+				addable = false;
+				reason = 'domainAccountLimitReached';
 			} else if (accountLimit > 0 && accountTotal >= accountLimit) {
 				addable = false;
 				reason = 'accountLimitReached';
@@ -90,6 +95,7 @@ const domainService = {
 				dailyQuota: quotaLimit,
 				usedToday: Number(usage[domain]) || 0,
 				accountCount: countByDomain[domain] || 0,
+				domainAccountLimit,
 				addable,
 				reason
 			};

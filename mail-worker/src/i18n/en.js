@@ -4,6 +4,7 @@ const en = {
 	regDisabled: 'Sign up is disabled',
 	emptyEmail: 'Email cannot be empty',
 	emptyAccountId: 'accountId cannot be empty',
+	domainAccountLimit: 'This domain allows at most {{limit}} mailboxes ({{used}} already exist): {{domain}}',
 	accountStorageFull: 'Mailbox storage is full: {{used}} used, this message needs {{add}}, limit {{limit}} (adjust the account storage limit in system settings)',
 	notEmail: 'Invalid email',
 	notExistDomain: 'Email domain does not exist',

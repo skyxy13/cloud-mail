@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB'
 ];
 
 const dbInit = {
@@ -40,6 +40,7 @@ const dbInit = {
 		await this.v3_12DB(c);
 		await this.v3_13DB(c);
 		await this.v3_14DB(c);
+		await this.v3_15DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -53,6 +54,15 @@ const dbInit = {
 				c.env.db.prepare('INSERT OR IGNORE INTO db_migration (name, version) VALUES (?, ?)')
 					.bind(name, constant.DB_VERSION)
 			));
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 权限按域名配置「可添加邮箱数量」：role.domain_account_limit 存 {"域名":数量}
+	async v3_15DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE role ADD COLUMN domain_account_limit TEXT NOT NULL DEFAULT '{}'`).run();
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
 		}

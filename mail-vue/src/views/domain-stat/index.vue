@@ -97,6 +97,11 @@
           <el-table-column :label="$t('myMailboxes')" width="110">
             <template #default="{ row }">{{ row.accountCount }}</template>
           </el-table-column>
+          <el-table-column :label="$t('domainLimitColumn')" width="110">
+            <template #default="{ row }">
+              {{ row.domainAccountLimit > 0 ? row.domainAccountLimit : $t('unlimited') }}
+            </template>
+          </el-table-column>
           <el-table-column :label="$t('canAdd')" min-width="200">
             <template #default="{ row }">
               <el-tag v-if="row.addable" type="success" size="small">{{ $t('canAdd') }}</el-tag>

@@ -14,6 +14,8 @@ export const role = sqliteTable('role', {
 	userId: integer('user_id'),
 	sendCount: integer('send_count'),
 	sendType: text('send_type').default('count'),
-	accountCount: integer('account_count')
+	accountCount: integer('account_count'),
+	// 各域名可添加的邮箱数量上限：{"skyxy.ink":3}；缺省或 0 表示该域名不限（仍受 accountCount 总上限约束）
+	domainAccountLimit: text('domain_account_limit').notNull().default('{}')
 });
 export default role

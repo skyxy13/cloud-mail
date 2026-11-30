@@ -135,6 +135,20 @@
             </div>
           </template>
         </el-tree>
+        <div class="domain-limit-block">
+          <div class="domain-limit-head">
+            <span class="domain-limit-title">{{ $t('domainAccountLimit') }}</span>
+            <span class="domain-limit-desc">{{ $t('domainAccountLimitDesc') }}</span>
+          </div>
+          <div class="domain-limit-list">
+            <div class="domain-limit-row" v-for="item in domainOptions" :key="item.value">
+              <span class="domain-limit-name">@{{ item.value }}</span>
+              <el-input-number v-model="form.domainAccountLimit[item.value]" controls-position="right"
+                               :min="0" :max="99999" size="small"/>
+              <span class="domain-limit-zero">{{ $t('unlimited') }}</span>
+            </div>
+          </div>
+        </div>
         <el-button class="btn" type="primary" :loading="permLoading" @click="roleFormClick"
         >{{ $t('save') }}
         </el-button>
@@ -187,7 +201,9 @@ const form = reactive({
   accountCount: 0,
   sort: 0,
   isDefault: 0,
-  availDomain: []
+  availDomain: [],
+  // 各域名可添加的邮箱数量：{"域名": 数量}，0 表示该域名不限
+  domainAccountLimit: {}
 })
 
 let domainOptions = []
@@ -207,6 +223,13 @@ domainOptions = domainList.map(domain => {
   return {label: cleanDomain, value: cleanDomain};
 });
 
+
+function ensureDomainLimitForm() {
+  domainOptions.forEach(option => {
+    const current = form.domainAccountLimit[option.value]
+    form.domainAccountLimit[option.value] = Number(current) > 0 ? Number(current) : 0
+  })
+}
 
 function availDomainChange() {
   const index = form.availDomain.findIndex(domain => {
@@ -332,6 +355,8 @@ function resetForm() {
   form.accountCount = 0
   form.banEmail = []
   form.availDomain = []
+  form.domainAccountLimit = {}
+  ensureDomainLimitForm()
   tree.value.setCheckedKeys([])
 }
 
@@ -348,6 +373,8 @@ function openRoleSet(role) {
   form.accountCount = role.accountCount
   form.banEmail = role.banEmail
   form.availDomain = role.availDomain
+  form.domainAccountLimit = {...(role.domainAccountLimit || {})}
+  ensureDomainLimitForm()
   nextTick(() => {
     tree.value.setCheckedKeys(role.permIds)
   })
@@ -423,6 +450,63 @@ window.onresize = () => {
 
   .perm-scrollbar {
     height: 100%;
+  }
+}
+
+.domain-limit-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--el-border-color-lighter);
+
+  .domain-limit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .domain-limit-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .domain-limit-desc {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+
+  .domain-limit-list {
+    max-height: 140px;
+    overflow-y: auto;
+  }
+
+  .domain-limit-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 0;
+  }
+
+  .domain-limit-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+
+  .domain-limit-row .el-input-number {
+    flex: 0 0 auto;
+    width: 110px;
+  }
+
+  .domain-limit-zero {
+    flex: 0 0 auto;
+    width: 56px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
   }
 }
 
