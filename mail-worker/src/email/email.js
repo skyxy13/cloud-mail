@@ -10,6 +10,7 @@ import emailUtils from '../utils/email-utils';
 import roleService from '../service/role-service';
 import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
+import storageService from '../service/storage-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import { notifyMailWs } from '../websocket/notify';
@@ -17,6 +18,8 @@ import { notifyMailWs } from '../websocket/notify';
 export async function email(message, env, ctx) {
 
 	try {
+
+		const settingRow = await settingService.query({ env });
 
 		const {
 			receive,
@@ -37,7 +40,7 @@ export async function email(message, env, ctx) {
 			blackFrom,
 			aiCode,
 			aiCodeFilter
-		} = await settingService.query({ env });
+		} = settingRow;
 
 		if (receive === settingConst.receive.CLOSE) {
 			message.setReject('Service suspended');
@@ -140,6 +143,18 @@ export async function email(message, env, ctx) {
 			attachments.push(attachment);
 			if (attachment.contentId) {
 				cidAttachments.push(attachment);
+			}
+		}
+
+		// 账户容量限制：附件会存进 R2 并计入该邮箱容量，超限直接拒收（寄件人会收到退信）
+		const incomingBytes = attachments.reduce((sum, item) => sum + (item.size || 0), 0);
+		if (account && incomingBytes > 0) {
+			try {
+				await storageService.checkSpace({ env }, settingRow, account.accountId, incomingBytes);
+			} catch (e) {
+				console.error('邮箱容量不足，拒收邮件：', e.message);
+				message.setReject('Mailbox storage quota exceeded');
+				return;
 			}
 		}
 

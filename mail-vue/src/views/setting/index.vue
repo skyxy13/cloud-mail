@@ -25,6 +25,22 @@
         <div>{{$t('emailAccount')}}</div>
         <div>{{ userStore.user.email }}</div>
       </div>
+      <div class="item setting-row" v-if="storage">
+        <div>{{ $t('storageUsage') }}</div>
+        <div class="storage-cell">
+          <el-progress
+              :percentage="storage.unlimited ? 0 : storage.percent"
+              :status="storage.unlimited ? 'success' : (storage.percent >= 90 ? 'exception' : undefined)"
+              :stroke-width="8"
+              :show-text="false"
+              class="storage-progress"/>
+          <span class="storage-text">
+            {{ storage.unlimited
+                ? $t('storageUsedOnly', {used: storage.usedText})
+                : $t('storageUsed', {used: storage.usedText, limit: storage.limitText}) }}
+          </span>
+        </div>
+      </div>
       <div class="item setting-row">
         <div>{{$t('password')}}</div>
         <div>
@@ -105,13 +121,13 @@
   </div>
 </template>
 <script setup>
-import {computed, reactive, ref, defineOptions} from 'vue'
+import {computed, reactive, ref, defineOptions, onMounted, watch} from 'vue'
 import {resetPassword, userDelete} from "@/request/my.js";
 import {oauthMyList, oauthMyBind, oauthMyUnbind} from "@/request/ouath.js";
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountSetName} from "@/request/account.js";
+import {accountSetName, accountStorage} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
@@ -125,6 +141,7 @@ const uiStore = useUiStore()
 const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
+const storage = ref(null)
 const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
 
@@ -327,8 +344,40 @@ function submitPwd() {
 
 }
 
+// 当前邮箱的存储用量（容量上限在系统设置里配，默认 100MB）
+function loadStorage() {
+  const accountId = accountStore.currentAccountId
+  if (!accountId) return
+  accountStorage(accountId).then(data => {
+    storage.value = data
+  }).catch(() => {
+    storage.value = null
+  })
+}
+
+onMounted(loadStorage)
+watch(() => accountStore.currentAccountId, loadStorage)
+
 </script>
 <style scoped lang="scss">
+.storage-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+}
+
+.storage-progress {
+  flex: 1 1 auto;
+  min-width: 100px;
+}
+
+.storage-text {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--el-text-color-secondary);
+}
+
 .settings-page {
   height: 100%;
   min-height: 0;

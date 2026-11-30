@@ -214,6 +214,20 @@
               </div>
               <div class="setting-item">
                 <div>
+                  <span>{{ $t('accountStorageLimit') }}</span>
+                  <el-tooltip effect="dark" :content="$t('accountStorageLimitDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div>
+                  <el-button class="opt-button" style="margin-top: 0" @click="openStorageLimit" size="small"
+                             type="primary">
+                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div>
                   <span>{{ $t('suppressionList') }}</span>
                   <el-tooltip effect="dark" :content="$t('suppressionDesc')">
                     <Icon class="warning" icon="fe:warning" width="18" height="18"/>
@@ -594,6 +608,18 @@
           </div>
           <div class="provider-tip">{{ $t('domainQuotaDesc') }}</div>
           <el-button type="primary" :loading="settingLoading" @click="saveDomainQuota">{{ $t('save') }}</el-button>
+        </form>
+      </el-dialog>
+      <el-dialog v-model="storageLimitShow" :title="$t('accountStorageLimit')" width="460">
+        <form @submit.prevent>
+          <div class="quota-row">
+            <span class="quota-domain">{{ $t('accountStorageLimit') }}</span>
+            <el-input-number v-model="storageLimitForm.limit" :min="0" :max="1048576" :step="50"
+                             controls-position="right" size="small"/>
+            <span class="quota-used">MB</span>
+          </div>
+          <div class="provider-tip">{{ $t('accountStorageLimitDesc') }}</div>
+          <el-button type="primary" :loading="settingLoading" @click="saveStorageLimit">{{ $t('save') }}</el-button>
         </form>
       </el-dialog>
       <el-dialog v-model="suppressionShow" :title="$t('suppressionList')" width="620"
@@ -1095,6 +1121,8 @@ const editTitleShow = ref(false)
 const providerFormShow = ref(false)
 const webhookSecretShow = ref(false)
 const domainQuotaShow = ref(false)
+const storageLimitShow = ref(false)
+const storageLimitForm = reactive({ limit: 100 })
 const domainQuotaForm = reactive({})
 const suppressionShow = ref(false)
 const suppressionRows = ref([])
@@ -1865,6 +1893,15 @@ function saveDomainQuota() {
   editSetting({domainDailyQuota: payload})
 }
 
+function openStorageLimit() {
+  storageLimitForm.limit = Number(setting.value.accountStorageLimit) || 0
+  storageLimitShow.value = true
+}
+
+function saveStorageLimit() {
+  editSetting({accountStorageLimit: Number(storageLimitForm.limit) || 0})
+}
+
 function openSuppression() {
   suppressionShow.value = true
   loadSuppression()
@@ -2044,6 +2081,7 @@ function editSetting(settingForm, refreshStatus = true) {
     providerFormShow.value = false
     webhookSecretShow.value = false
     domainQuotaShow.value = false
+    storageLimitShow.value = false
     turnstileShow.value = false
     tgSettingShow.value = false
     thirdEmailShow.value = false

@@ -42,6 +42,14 @@ function normalizeDomainQuota(value) {
 	return quota;
 }
 
+// 账户容量限制（MB，0 或空表示不限）；数据库里是整数列，KV 里可能是字符串
+function normalizeStorageLimit(value) {
+	if (value === null || value === undefined || value === '') return 100;
+	const limit = Number(value);
+	if (!Number.isFinite(limit) || limit < 0) return 100;
+	return Math.floor(limit);
+}
+
 function normalizeWebhookSecrets(value) {
 	let source = {};
 	if (typeof value === 'string') {
@@ -129,6 +137,7 @@ const settingService = {
 		setting.sendProviders = sendProviderService.parseProviders(setting.sendProviders, setting.resendTokens);
 		setting.sendWebhookSecrets = normalizeWebhookSecrets(setting.sendWebhookSecrets);
 		setting.domainDailyQuota = normalizeDomainQuota(setting.domainDailyQuota);
+		setting.accountStorageLimit = normalizeStorageLimit(setting.accountStorageLimit);
 
 		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
 		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
@@ -257,6 +266,10 @@ const settingService = {
 
 		if (params.loginVerifyCount !== undefined && (!Number.isSafeInteger(params.loginVerifyCount) || params.loginVerifyCount < 1)) {
 			params.loginVerifyCount = 1;
+		}
+
+		if (params.accountStorageLimit !== undefined) {
+			params.accountStorageLimit = normalizeStorageLimit(params.accountStorageLimit);
 		}
 
 		await orm(c).update(setting).set({ ...params }).returning().get();

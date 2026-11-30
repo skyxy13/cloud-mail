@@ -20,6 +20,10 @@ export function accountSetAllReceive(accountId) {
     return http.put('/account/setAllReceive', {accountId})
 }
 
+export function accountStorage(accountId) {
+    return http.get('/account/storage', {params: {accountId}});
+}
+
 export function accountSetAsTop(accountId) {
     return http.put('/account/setAsTop', {accountId})
 }

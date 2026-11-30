@@ -2,6 +2,12 @@ const zh = {
     inbox: '收件箱',
     compose: '撰写邮件',
     domainStat: '域名统计',
+    accountStorageLimit: '账户容量限制',
+    accountStorageLimitDesc: '每个邮箱可占用的附件存储上限（MB，0 表示不限），默认 100MB；超限后收发带附件的邮件会被拒绝',
+    storageUsage: '存储用量',
+    storageUsed: '已用 {used} / {limit}',
+    storageUsedOnly: '已用 {used}（不限）',
+
     domainSuffix: '域名后缀',
     configuredSendDomains: '已配置发件的域名',
     addableDomainList: '当前账号可添加的域名后缀',

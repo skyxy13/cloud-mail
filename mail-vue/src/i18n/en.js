@@ -2,6 +2,12 @@ const en = {
     inbox: 'Inbox',
     compose: 'Compose',
     domainStat: 'Domain Overview',
+    accountStorageLimit: 'Account storage limit',
+    accountStorageLimitDesc: 'Attachment storage allowed per mailbox (MB, 0 means unlimited). Defaults to 100MB; mail with attachments is rejected once exceeded.',
+    storageUsage: 'Storage',
+    storageUsed: '{used} / {limit} used',
+    storageUsedOnly: '{used} used (unlimited)',
+
     domainSuffix: 'Domain',
     configuredSendDomains: 'Domains with a sender configured',
     addableDomainList: 'Domains this account can add',

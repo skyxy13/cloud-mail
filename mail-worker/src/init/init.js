@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB'
 ];
 
 const dbInit = {
@@ -39,6 +39,7 @@ const dbInit = {
 		await this.v3_11DB(c);
 		await this.v3_12DB(c);
 		await this.v3_13DB(c);
+		await this.v3_14DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -52,6 +53,15 @@ const dbInit = {
 				c.env.db.prepare('INSERT OR IGNORE INTO db_migration (name, version) VALUES (?, ?)')
 					.bind(name, constant.DB_VERSION)
 			));
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 账户容量限制：单个邮箱的附件占用上限（MB，0 表示不限），默认 100MB
+	async v3_14DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN account_storage_limit INTEGER NOT NULL DEFAULT 100`).run();
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
 		}

@@ -432,7 +432,8 @@ const emailService = {
 		ccEmail.forEach(address => takenAddress.add(address.toLowerCase()));
 		bccEmail = bccEmail.filter(address => !takenAddress.has(address.toLowerCase()));
 
-		const { sendProviders, r2Domain, send, domainList } = await settingService.query(c);
+		const setting = await settingService.query(c);
+		const { sendProviders, r2Domain, send, domainList } = setting;
 
 		// 引用正文里的 /proxy?url= 还原成原始外链再发。
 		content = proxyService.restoreHtml(content);
@@ -570,6 +571,10 @@ const emailService = {
 		if (attachments.length > 10) {
 			throw new BizError(t('attLimit'));
 		}
+
+		// 账户容量限制：发出去的附件也计入该邮箱容量
+		const outboundBytes = sendParams.attachments.reduce((sum, item) => sum + this.attachmentBytes(item), 0);
+		await storageService.checkSpace(c, setting, accountId, outboundBytes);
 
 		if (!allInternal) {
 			const perMessageCount = (separate ? 1 : receiveEmail.length) + copyCount;

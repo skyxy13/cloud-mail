@@ -36,6 +36,8 @@ export const setting = sqliteTable('setting', {
 	sendWebhookStrict: integer('send_webhook_strict').default(0).notNull(),
 	// 域名每日发件配额：{"example.com":200}，0 或不配置表示不限
 	domainDailyQuota: text('domain_daily_quota').default("{}").notNull(),
+	// 单个邮箱的存储容量上限（MB，0 表示不限），按该邮箱的附件占用统计
+	accountStorageLimit: integer('account_storage_limit').default(100).notNull(),
 	noticeTitle: text('notice_title').default('').notNull(),
 	noticeContent: text('notice_content').default('').notNull(),
 	noticeType: text('notice_type').default('').notNull(),

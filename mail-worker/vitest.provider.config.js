@@ -12,6 +12,6 @@ export default defineWorkersConfig({
 				wrangler: { configPath: './wrangler-vitest.toml' }
 			}
 		},
-		include: ['test/send-provider.spec.js', 'test/send-webhook.spec.js', 'test/setting-provider.worker.spec.js', 'test/email-features.spec.js', 'test/domain-stat.spec.js']
+		include: ['test/send-provider.spec.js', 'test/send-webhook.spec.js', 'test/setting-provider.worker.spec.js', 'test/email-features.spec.js', 'test/domain-stat.spec.js', 'test/storage-limit.spec.js']
 	}
 });

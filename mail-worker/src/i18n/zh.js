@@ -4,6 +4,7 @@ const zh = {
 	regDisabled: '注册功能已关闭',
 	emptyEmail: '邮箱不能为空',
 	emptyAccountId: 'accountId不能为空',
+	accountStorageFull: '邮箱容量不足：已用 {{used}}，本封需要 {{add}}，上限 {{limit}}（可在系统设置里调整账户容量限制）',
 	notEmail: '非法邮箱',
 	notExistDomain: '不存在的邮箱域名',
 	isDelAccount: '该邮箱已被注销',
