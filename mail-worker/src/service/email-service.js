@@ -11,6 +11,7 @@ import emailUtils from '../utils/email-utils';
 import fileUtils from '../utils/file-utils';
 import { Resend } from 'resend';
 import sendProviderService, { sendProviderConst } from './send-provider-service';
+import storageService from './storage-service';
 import attService from './att-service';
 import { parseHTML } from 'linkedom';
 import userService from './user-service';

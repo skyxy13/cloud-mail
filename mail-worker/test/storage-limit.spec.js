@@ -7,6 +7,8 @@ import account from '../src/entity/account';
 import user from '../src/entity/user';
 import settingService from '../src/service/setting-service';
 import storageService from '../src/service/storage-service';
+import { eq } from 'drizzle-orm';
+import emailService from '../src/service/email-service';
 
 function makeContext() {
 	const store = new Map();
@@ -62,6 +64,38 @@ describe('account storage limit', () => {
 		const unlimited = { ...setting, accountStorageLimit: 0 };
 		expect(storageService.limitBytes(unlimited)).toBe(0);
 		await expect(storageService.checkSpace(c, unlimited, accountRow.accountId, 500 * MB)).resolves.toBeUndefined();
+	});
+
+	it('sends a mail through emailService with attachments (smoke test for storage guard)', async () => {
+		const c = makeContext();
+		// 用管理员账号发信，绕开角色发件限制（与管理端真实行为一致）
+		let userRow = await orm(c).select().from(user).where(eq(user.email, env.admin)).get();
+		if (!userRow) {
+			userRow = await orm(c).insert(user).values({ email: env.admin, password: 'x', salt: 's', type: 1 }).returning().get();
+		}
+		let accountRow = await orm(c).select().from(account).where(eq(account.userId, userRow.userId)).get();
+		if (!accountRow) {
+			accountRow = await orm(c).insert(account).values({
+				email: 'smoke@example.com', name: 'smoke', userId: userRow.userId, status: 0, allReceive: 0, sort: 0, isDel: 0
+			}).returning().get();
+		}
+
+		const rows = await emailService.send(c, {
+			accountId: accountRow.accountId,
+			name: 'storage',
+			receiveEmail: ['someone@example2.com'],
+			ccEmail: [],
+			bccEmail: [],
+			subject: 'storage smoke',
+			content: '<p>hi</p>',
+			text: 'hi',
+			manyType: 'together',
+			attachments: [{filename: 'a.txt', content: Buffer.from('hello').toString('base64'), type: 'text/plain'}]
+		}, userRow.userId);
+
+		const list = Array.isArray(rows) ? rows : [rows];
+		expect(list.length).toBeGreaterThan(0);
+		expect(list[0].subject).toBe('storage smoke');
 	});
 
 	it('rejects another user reading the usage', async () => {
