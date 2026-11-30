@@ -224,7 +224,7 @@ const en = {
     sendProviderList: 'Configured send providers',
     ahaSendAccountId: 'AhaSend account ID (optional, enables API v2)',
     sendWebhookSecret: 'Webhook signing secrets',
-    sendWebhookSecretDesc: 'Set a provider signing secret to verify webhook callbacks; leave empty to skip verification. Endpoint: /api/webhooks/&lt;provider&gt;',
+    sendWebhookSecretDesc: 'Set a provider signing secret to verify webhook callbacks; leave empty to skip verification. Endpoint: /api/webhooks/&lt;provider&gt;. Multiple accounts can be listed one per line or comma separated',
     webhookSecretPlaceholder: '{provider} signing secret',
     clearAll: 'Clear all',
     sendWebhookStrict: 'Require webhook signatures',

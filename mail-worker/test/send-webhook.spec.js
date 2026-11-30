@@ -120,6 +120,31 @@ describe('send webhook', () => {
 		)).toBe(false);
 	});
 
+	it('accepts any of multiple configured secrets (多个密钥任一匹配)', async () => {
+		const make = (bytes) => {
+			const arr = new Uint8Array(bytes);
+			let binary = '';
+			for (const b of arr) binary += String.fromCharCode(b);
+			return {secret: 'whsec_' + btoa(binary), bytes: arr};
+		};
+		const first = make([9, 9, 9, 9]);
+		const second = make([7, 7, 7, 7]);
+
+		const id = 'msg_multi';
+		const timestamp = String(Math.floor(Date.now() / 1000));
+		const body = '{"type":"email.delivered","data":{"email_id":"m2"}}';
+		const signature = await hmacBase64(second.bytes, id + '.' + timestamp + '.' + body);
+		const headers = {'svix-id': id, 'svix-timestamp': timestamp, 'svix-signature': 'v1,' + signature};
+
+		const combined = first.secret + '\n' + second.secret;
+		expect(await sendWebhookService.verify(makeContext(body, headers), 'resend', body, combined)).toBe(true);
+		// 逗号分隔也可以
+		expect(await sendWebhookService.verify(makeContext(body, headers), 'resend', body, first.secret + ', ' + second.secret)).toBe(true);
+		// 都不匹配则拒绝
+		const wrong = make([5, 5, 5, 5]);
+		expect(await sendWebhookService.verify(makeContext(body, headers), 'resend', body, first.secret + '\n' + wrong.secret)).toBe(false);
+	});
+
 	it('verifies plunk shared token', () => {
 		expect(sendWebhookService.verifyPlunk(makeContext('', {authorization: 'Bearer token-1'}), 'token-1')).toBe(true);
 		expect(sendWebhookService.verifyPlunk(makeContext('', {'x-webhook-token': 'token-1'}), 'token-1')).toBe(true);

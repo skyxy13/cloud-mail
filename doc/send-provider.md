@@ -168,3 +168,11 @@
 - `mail-worker/test/send-webhook.spec.js`：回调事件映射、签名校验与路由（含 401 拒绝）测试
 
 以上测试统一通过 `npm run test:provider` 执行。
+
+## 回调（webhook）配置
+
+各服务商把 webhook 指向 `https://你的域名/api/webhooks/<服务商>`（resend / mailtrap / ahasend / plunk），并把签名密钥填到「系统设置 → 回调校验密钥」：
+
+- 填了密钥就会强制校验签名（不匹配返回 401），留空则只记录状态、不校验（除非打开「强制校验」）。
+- **同一个服务商有多个账号时**（例如两个 Resend 账号各发一部分域名），把各自的 `whsec_…` 换行或逗号分隔一起填进去即可 —— 校验时会逐个尝试，任一匹配即通过。
+- Resend 的签名字段是 `svix-id / svix-timestamp / svix-signature`（Standard Webhooks）；事件 `email.sent / email.delivered / email.delivery_delayed / email.bounced / email.complained / email.failed` 分别映射到 已发送/已投递/延迟/退信/投诉/失败，永久退信与投诉会自动进抑制名单。

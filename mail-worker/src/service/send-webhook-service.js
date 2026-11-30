@@ -217,26 +217,40 @@ const sendWebhookService = {
 		return safeEqual(token.trim(), secret);
 	},
 
+	// 一个服务商可以配置多个密钥（换行或逗号分隔），任一匹配即认为合法：
+	// 例如同一个 Resend 有多个账号时，每个账号的 webhook 都有自己的 whsec_。
+	secretList(secret) {
+		return String(secret || '')
+			.split(/[\n,]+/)
+			.map(item => item.trim())
+			.filter(Boolean);
+	},
+
 	async verify(c, provider, rawBody, secret) {
 		if (!secret) return true;
 
-		if (provider === sendProviderConst.MAILTRAP) {
-			return this.verifyMailtrap(c, rawBody, secret);
+		const secrets = this.secretList(secret);
+		if (secrets.length === 0) return true;
+
+		for (const item of secrets) {
+			let matched = false;
+			if (provider === sendProviderConst.MAILTRAP) {
+				matched = await this.verifyMailtrap(c, rawBody, item);
+			} else if (provider === sendProviderConst.AHASEND) {
+				matched = await this.verifyStandard(c, rawBody, item, {
+					id: 'webhook-id', timestamp: 'webhook-timestamp', signature: 'webhook-signature'
+				});
+			} else if (provider === sendProviderConst.PLUNK) {
+				matched = this.verifyPlunk(c, item);
+			} else {
+				matched = await this.verifyStandard(c, rawBody, item, {
+					id: 'svix-id', timestamp: 'svix-timestamp', signature: 'svix-signature'
+				});
+			}
+			if (matched) return true;
 		}
 
-		if (provider === sendProviderConst.AHASEND) {
-			return this.verifyStandard(c, rawBody, secret, {
-				id: 'webhook-id', timestamp: 'webhook-timestamp', signature: 'webhook-signature'
-			});
-		}
-
-		if (provider === sendProviderConst.PLUNK) {
-			return this.verifyPlunk(c, secret);
-		}
-
-		return this.verifyStandard(c, rawBody, secret, {
-			id: 'svix-id', timestamp: 'svix-timestamp', signature: 'svix-signature'
-		});
+		return false;
 	},
 
 	toEvents(body) {
