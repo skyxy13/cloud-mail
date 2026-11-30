@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB'
 ];
 
 const dbInit = {
@@ -38,6 +38,7 @@ const dbInit = {
 		await this.v3_10DB(c);
 		await this.v3_11DB(c);
 		await this.v3_12DB(c);
+		await this.v3_13DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -54,6 +55,15 @@ const dbInit = {
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
 		}
+	},
+
+	// 新增「域名统计」权限项（页面 /domain-stat，权限键 domain:query）
+	async v3_13DB(c) {
+		const statements = [
+			`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (109, '域名统计', NULL, 0, 1, 2.2)`,
+			`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (110, '域名查看', 'domain:query', 109, 2, 0)`
+		];
+		await c.env.db.batch(statements.map(sql => c.env.db.prepare(sql)));
 	},
 
 	// 老库把 email.resend_email_id 改名成通用的 provider_email_id（新库直接就是新名字）

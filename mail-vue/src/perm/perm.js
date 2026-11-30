@@ -118,5 +118,15 @@ const routers = {
             name: 'analysis',
             menu: true
         }
+    }],
+    'domain:query': [{
+        path: '/domain-stat',
+        name: 'domain-stat',
+        component: () => import('@/views/domain-stat/index.vue'),
+        meta: {
+            title: 'domainStat',
+            name: 'domain-stat',
+            menu: true
+        }
     }]
 }

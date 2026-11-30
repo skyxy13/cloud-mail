@@ -62,7 +62,8 @@ const requirePerms = [
 	'/regKey/list',
 	'/regKey/delete',
 	'/regKey/clearNotUse',
-	'/regKey/history'
+	'/regKey/history',
+	'/domain/stat'
 ];
 
 const premKey = {
@@ -91,6 +92,7 @@ const premKey = {
 	'reg-key:add': ['/regKey/add'],
 	'reg-key:query': ['/regKey/list','/regKey/history'],
 	'reg-key:delete': ['/regKey/delete','/regKey/clearNotUse'],
+	'domain:query': ['/domain/stat'],
 };
 
 app.use('*', async (c, next) => {
