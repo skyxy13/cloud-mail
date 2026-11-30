@@ -22,7 +22,9 @@ const domainService = {
 		const availDomain = roleRow?.availDomain ?? '';
 		const addEmailOpen = setting.addEmail === settingConst.addEmail.OPEN;
 		const manyEmailOpen = setting.manyEmail === settingConst.manyEmail.OPEN;
-		const accountLimit = Number(roleRow?.accountCount) || 0;
+		// 管理员账号与 account-service.add 保持一致：不受角色邮箱数量上限和域名授权限制
+		const isAdmin = Boolean(user?.email) && user.email === c.env.admin;
+		const accountLimit = isAdmin ? 0 : Number(roleRow?.accountCount) || 0;
 
 		// DOMAIN 环境变量里的域名（去掉 @ 前缀并统一小写）
 		const configDomains = (setting.domainList || [])
@@ -55,7 +57,7 @@ const domainService = {
 			const limit = entry ? sendProviderService.limits(entry.provider) : null;
 			const backup = entry?.backup;
 			const inConfig = configDomains.includes(domain);
-			const domainAllowed = roleService.hasAvailDomainPerm(availDomain, 'probe@' + domain);
+			const domainAllowed = isAdmin || roleService.hasAvailDomainPerm(availDomain, 'probe@' + domain);
 			const quotaLimit = Number(quotaMap[domain]) || 0;
 
 			// 是否可以在这个域名下再添加邮箱，附带给前端的不可用原因
@@ -113,6 +115,7 @@ const domainService = {
 			domains,
 			providers: Object.values(providerCounter).sort((a, b) => b.domains - a.domains),
 			summary: {
+				isAdmin,
 				totalDomains: domains.length,
 				configDomains: configDomains.length,
 				configuredDomains,

@@ -83,6 +83,33 @@ describe('domain stat', () => {
 		expect(stat.providers).toEqual([{ provider: 'resend', name: 'Resend', domains: 1 }]);
 	});
 
+	it('ignores role mailbox limit for the admin account', async () => {
+		const ctx = makeContext();
+		// 管理员账号：邮箱数量远超角色上限，也应该允许继续添加
+		const admin = await orm(ctx).insert(user).values({
+			email: env.admin, password: 'x', salt: 's', type: 1
+		}).returning().get();
+
+		const roleRow = await orm(ctx).select().from(role).where(eq(role.roleId, 1)).get();
+		await orm(ctx).update(role).set({ accountCount: 2 }).where(eq(role.roleId, roleRow.roleId)).run();
+		await orm(ctx).insert(account).values([
+			{ email: 'admin1@example.com', name: 'admin1', userId: admin.userId, status: 0, allReceive: 0, sort: 0, isDel: 0 },
+			{ email: 'admin2@example.com', name: 'admin2', userId: admin.userId, status: 0, allReceive: 0, sort: 0, isDel: 0 },
+			{ email: 'admin3@example.com', name: 'admin3', userId: admin.userId, status: 0, allReceive: 0, sort: 0, isDel: 0 }
+		]).run();
+
+		const stat = await domainService.stat(makeContext(), admin.userId);
+		const byDomain = Object.fromEntries(stat.domains.map(item => [item.domain, item]));
+
+		expect(stat.summary.isAdmin).toBe(true);
+		expect(stat.summary.accountLimit).toBe(0);
+		expect(byDomain['example.com'].addable).toBe(true);
+		expect(byDomain['example2.com'].addable).toBe(true);
+
+		// 还原角色上限
+		await orm(ctx).update(role).set({ accountCount: roleRow.accountCount }).where(eq(role.roleId, roleRow.roleId)).run();
+	});
+
 	it('marks domains outside role availDomain as not addable', async () => {
 		const ctx = makeContext();
 		const roleRow = await orm(ctx).select().from(role).where(eq(role.roleId, 1)).get();
