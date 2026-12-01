@@ -3,6 +3,7 @@ import emailService from '../service/email-service';
 import exportService from '../service/export-service';
 import rateLimitService from '../service/rate-limit-service';
 import auditService from '../service/audit-service';
+import sendTaskService from '../service/send-task-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
 import attService from '../service/att-service';
@@ -28,8 +29,38 @@ app.get('/email/attList', async (c) => {
 });
 
 app.post('/email/send', async (c) => {
-	const email = await emailService.send(c, await c.req.json(), userContext.getUserId(c));
+	const params = await c.req.json();
+	const userId = userContext.getUserId(c);
+
+	// 异步大群发：直接把整批收件人放进发送队列，由队列分批投递
+	if (Number(params.async) === 1) {
+		const row = await sendTaskService.enqueueBulk(c, {
+			userId,
+			accountId: Number(params.accountId),
+			params
+		});
+		return c.json(result.ok({queued: true, taskId: row?.taskId, recipients: (params.receiveEmail || []).length}));
+	}
+
+	const email = await emailService.send(c, params, userId);
 	return c.json(result.ok(email));
+});
+
+// 发送队列：列表 / 重试 / 删除
+app.get('/email/task/list', async (c) => {
+	const list = await sendTaskService.taskList(c, userContext.getUserId(c), c.req.query());
+	return c.json(result.ok(list));
+});
+
+app.post('/email/task/retry', async (c) => {
+	const params = await c.req.json();
+	const ok = await sendTaskService.retryTask(c, params.taskId, userContext.getUserId(c));
+	return c.json(result.ok(ok));
+});
+
+app.delete('/email/task/delete', async (c) => {
+	await sendTaskService.deleteTask(c, c.req.query('taskId'), userContext.getUserId(c));
+	return c.json(result.ok());
 });
 
 // 导出邮箱为 mbox（最多 500 封），权限沿用 email:query

@@ -37,6 +37,7 @@ import sendTaskService from './send-task-service';
 import emailFtsService from './email-fts-service';
 import labelService from './label-service';
 import pushService from './push-service';
+import ruleService from './rule-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -306,9 +307,14 @@ const emailService = {
 
 			if (searchType === 'full') {
 				const fts = emailFtsService.matchSql(text);
+				const shortFts = fts ? null : emailFtsService.matchShortSql(text);
+
 				if (fts) {
 					// 主题/正文/收发人一起搜，命中走 FTS 索引
 					conditions.push(sql`${email.emailId} IN (SELECT rowid FROM email_fts WHERE email_fts MATCH ${fts.query})`);
+				} else if (shortFts) {
+					// 2 字以内的短词走 bigram 索引
+					conditions.push(sql`${email.emailId} IN (SELECT rowid FROM email_fts_short WHERE email_fts_short MATCH ${shortFts.query})`);
 				} else {
 					conditions.push(or(
 						sql`${email.subject} COLLATE NOCASE LIKE ${searchText}`,
@@ -449,6 +455,9 @@ const emailService = {
 		params.content = this.imgReplace(params.content, cidAttList, r2domain)
 		const emailRow = await orm(c).insert(email).values({ ...params }).returning().get();
 		await emailFtsService.index(c, emailRow);
+
+		// 收信规则：打标签 / 标已读 / 加星标
+		await ruleService.applyOnReceive(c, emailRow);
 
 		// 浏览器推送：站外来信到达时提醒用户
 		this.pushNewMail(c, emailRow);
@@ -1536,6 +1545,7 @@ const emailService = {
 
 			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
 			await emailFtsService.index(c, emailRow);
+			await ruleService.applyOnReceive(c, emailRow);
 			this.pushNewMail(c, emailRow);
 			emailRowList.push(emailRow);
 			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。

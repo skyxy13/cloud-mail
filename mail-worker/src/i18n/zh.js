@@ -10,6 +10,8 @@ const zh = {
 	alertQueueFailed: '重试队列失败任务 {{count}} 个，超过阈值 {{threshold}}',
 	loginLocked: '密码错误次数过多，请 {{minutes}} 分钟后再试',
 	totpNotEnabled: '当前未开启两步验证',
+	ruleNameEmpty: '规则名称不能为空',
+	ruleNotExist: '规则不存在',
 	templateNameEmpty: '模板名称不能为空',
 	templateNotExist: '模板不存在',
 	signatureNameEmpty: '签名名称不能为空',

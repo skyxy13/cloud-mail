@@ -5,6 +5,8 @@ import sendTask from '../entity/send-task';
 // 发送任务队列：站外发件失败后自动入队重试（断点续发），由 Durable Object alarm 驱动
 const STATUS = { PENDING: 0, RUNNING: 1, DONE: 2, FAILED: 3 };
 const MAX_ATTEMPTS = 3;
+// 大群发每批收件人数
+const BULK_BATCH = 20;
 
 const sendTaskService = {
 
@@ -49,6 +51,65 @@ const sendTaskService = {
 			console.warn('enqueue send task failed: ' + (e?.message || e));
 			return null;
 		}
+	},
+
+	// 大群发：整批收件人入队，队列分批投递（每批 20 个收件人）
+	async enqueueBulk(c, {userId, accountId, params}) {
+		const payload = {
+			accountId,
+			name: params.name || '',
+			receiveEmail: params.receiveEmail || [],
+			ccEmail: params.ccEmail || [],
+			bccEmail: params.bccEmail || [],
+			subject: params.subject || '',
+			content: params.content || params.html || '',
+			text: params.text || '',
+			replyTo: params.replyTo || '',
+			attachmentKeys: Array.isArray(params.attachmentKeys) ? params.attachmentKeys : [],
+			attachments: Array.isArray(params.attachments) ? params.attachments : [],
+			bulk: true,
+			total: (params.receiveEmail || []).length,
+			sent: 0,
+			fromQueue: true
+		};
+
+		const nextTime = new Date(Date.now() + 5 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+
+		const row = await orm(c).insert(sendTask).values({
+			userId, accountId,
+			payload: JSON.stringify(payload),
+			status: STATUS.PENDING,
+			attempts: 0,
+			error: '',
+			nextTime
+		}).returning().get();
+
+		await this.arm(c);
+		return row;
+	},
+
+	async progress(c, taskId, userId) {
+		const row = await orm(c).select().from(sendTask)
+			.where(and(eq(sendTask.taskId, Number(taskId)), eq(sendTask.userId, userId))).get();
+		if (!row) return null;
+
+		let payload = {};
+		try {
+			payload = JSON.parse(row.payload);
+		} catch (e) {
+			payload = {};
+		}
+
+		return {
+			taskId: row.taskId,
+			status: row.status,
+			attempts: row.attempts,
+			error: row.error,
+			total: payload.total || 0,
+			sent: payload.sent || 0,
+			remaining: (payload.receiveEmail || []).length,
+			bulk: !!payload.bulk
+		};
 	},
 
 	async list(c, userId, size = 20) {
@@ -104,6 +165,33 @@ const sendTaskService = {
 			}
 
 			try {
+				// 大群发：一次只投一批，剩下的留到下一次
+				if (params.bulk && Array.isArray(params.receiveEmail) && params.receiveEmail.length > BULK_BATCH) {
+					const chunk = params.receiveEmail.slice(0, BULK_BATCH);
+					const rest = params.receiveEmail.slice(BULK_BATCH);
+
+					await emailService.send(c, {...params, receiveEmail: chunk}, task.userId);
+
+					const nextPayload = {
+						...params,
+						receiveEmail: rest,
+						sent: (params.sent || 0) + chunk.length
+					};
+					const nextTime = new Date(Date.now() + 30 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+
+					await orm(c).update(sendTask).set({
+						payload: JSON.stringify(nextPayload),
+						status: STATUS.PENDING,
+						error: '',
+						nextTime,
+						updateTime: sql`CURRENT_TIMESTAMP`
+					}).where(eq(sendTask.taskId, task.taskId)).run();
+
+					await this.arm(c);
+					handled++;
+					continue;
+				}
+
 				await emailService.send(c, params, task.userId);
 				await orm(c).update(sendTask).set({
 					status: STATUS.DONE, attempts: task.attempts + 1, error: '', updateTime: sql`CURRENT_TIMESTAMP`
@@ -126,6 +214,59 @@ const sendTaskService = {
 		}
 
 		return handled;
+	},
+
+	// 失败/待发送任务列表（给前端「发送队列」看）
+	async taskList(c, userId, params = {}) {
+		const rows = await orm(c).select().from(sendTask)
+			.where(eq(sendTask.userId, userId))
+			.orderBy(asc(sendTask.taskId))
+			.limit(Math.min(Number(params.size) || 20, 100))
+			.all();
+
+		return rows.map(row => {
+			let payload = {};
+			try {
+				payload = JSON.parse(row.payload);
+			} catch (e) {
+				payload = {};
+			}
+
+			return {
+				taskId: row.taskId,
+				status: row.status,
+				attempts: row.attempts,
+				error: row.error,
+				nextTime: row.nextTime,
+				createTime: row.createTime,
+				subject: payload.subject || '',
+				recipients: (payload.receiveEmail || []).length,
+				total: payload.total || 0,
+				sent: payload.sent || 0,
+				bulk: !!payload.bulk
+			};
+		});
+	},
+
+	// 手动重试：把任务拉回待发送
+	async retryTask(c, taskId, userId) {
+		const row = await orm(c).select().from(sendTask)
+			.where(and(eq(sendTask.taskId, Number(taskId)), eq(sendTask.userId, userId))).get();
+		if (!row) return false;
+
+		const nextTime = new Date(Date.now() + 5 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+		await orm(c).update(sendTask).set({
+			status: STATUS.PENDING, attempts: 0, nextTime, error: '', updateTime: sql`CURRENT_TIMESTAMP`
+		}).where(eq(sendTask.taskId, row.taskId)).run();
+
+		await this.arm(c);
+		return true;
+	},
+
+	async deleteTask(c, taskId, userId) {
+		await orm(c).delete(sendTask)
+			.where(and(eq(sendTask.taskId, Number(taskId)), eq(sendTask.userId, userId))).run();
+		return true;
 	},
 
 	async arm(c) {

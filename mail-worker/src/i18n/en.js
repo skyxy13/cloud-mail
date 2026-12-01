@@ -10,6 +10,8 @@ const en = {
 	alertQueueFailed: '{{count}} failed retry tasks (threshold {{threshold}})',
 	loginLocked: 'Too many failed attempts, please retry in {{minutes}} minutes',
 	totpNotEnabled: 'Two-factor authentication is not enabled',
+	ruleNameEmpty: 'Rule name is required',
+	ruleNotExist: 'Rule not found',
 	templateNameEmpty: 'Template name is required',
 	templateNotExist: 'Template not found',
 	signatureNameEmpty: 'Signature name is required',

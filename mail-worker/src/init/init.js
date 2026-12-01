@@ -223,7 +223,9 @@ const dbInit = {
 				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 			)`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS idx_email_label_rel ON email_label_rel(label_id, email_id)`,
-			`CREATE INDEX IF NOT EXISTS idx_email_label_rel_email ON email_label_rel(user_id, email_id)`
+			`CREATE INDEX IF NOT EXISTS idx_email_label_rel_email ON email_label_rel(user_id, email_id)`,
+			// 短词（<3 字符，如中文双字词）专用：bigram 分词
+			`CREATE VIRTUAL TABLE IF NOT EXISTS email_fts_short USING fts5(subject2, text2, tokenize='unicode61')`
 		];
 		await c.env.db.batch(statements.map(sql => c.env.db.prepare(sql)));
 

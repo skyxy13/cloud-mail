@@ -38,6 +38,36 @@ export function signatureDelete(signatureId) {
     return http.delete('/signature/delete?signatureId=' + signatureId)
 }
 
+// 收信规则
+export function ruleList() {
+    return http.get('/rule/list')
+}
+
+export function ruleAdd(data) {
+    return http.post('/rule/add', data)
+}
+
+export function ruleSet(data) {
+    return http.put('/rule/set', data)
+}
+
+export function ruleDelete(ruleId) {
+    return http.delete('/rule/delete?ruleId=' + ruleId)
+}
+
+// 发送队列
+export function taskList(params = {}) {
+    return http.get('/email/task/list', {params})
+}
+
+export function taskRetry(taskId) {
+    return http.post('/email/task/retry', {taskId})
+}
+
+export function taskDelete(taskId) {
+    return http.delete('/email/task/delete?taskId=' + taskId)
+}
+
 // 通讯录
 export function contactList(params = {}) {
     return http.get('/contact/list', {params})

@@ -676,11 +676,25 @@ async function sendEmail() {
       inlineAttachments.push(item)
     }
   })
-  const payload = {...toRaw(form), attachments: inlineAttachments, attachmentKeys}
+  // 收件人超过 50 个时自动转后台队列发送，避免请求超时
+  const bulk = form.receiveEmail.length > 50
+  const payload = {...toRaw(form), attachments: inlineAttachments, attachmentKeys, async: bulk ? 1 : 0}
 
   emailSend(payload, (e) => {
     percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(result => {
+    if (result?.queued) {
+      ElNotification({
+        title: t('queuedSendTitle'),
+        message: t('queuedSendBody', {count: result.recipients || form.receiveEmail.length}),
+        type: 'success',
+        position: 'bottom-right'
+      })
+      resetForm()
+      show.value = false
+      return
+    }
+
     const emailList = Array.isArray(result) ? result : result.emails
     const email = emailList[0]
     emailList.forEach(item => {

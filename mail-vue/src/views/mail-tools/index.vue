@@ -73,6 +73,69 @@
           </el-table>
           <div class="tools-empty" v-if="!loading && !contacts.length">{{ $t('noData') }}</div>
         </el-tab-pane>
+        <!-- 收信规则 -->
+        <el-tab-pane :label="$t('rules')" name="rule">
+          <div class="tools-actions">
+            <el-button size="small" type="primary" @click="openRule(null)">{{ $t('add') }}</el-button>
+            <el-button size="small" :loading="loading" @click="loadRules">{{ $t('refresh') }}</el-button>
+          </div>
+          <div class="tools-hint">{{ $t('ruleHint') }}</div>
+          <el-table :data="rules" size="small" v-loading="loading">
+            <el-table-column prop="name" :label="$t('ruleName')" width="160"/>
+            <el-table-column :label="$t('ruleConditions')" min-width="240">
+              <template #default="{ row }">
+                <span class="rule-desc">{{ describeRule(row) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('enabled')" width="90">
+              <template #default="{ row }">
+                <el-switch :model-value="Number(row.enabled) === 1" size="small" @change="toggleRule(row)"/>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('action')" width="140">
+              <template #default="{ row }">
+                <el-button size="small" text type="primary" @click="openRule(row)">{{ $t('change') }}</el-button>
+                <el-button size="small" text type="danger" @click="removeRule(row)">{{ $t('delete') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="tools-empty" v-if="!loading && !rules.length">{{ $t('noData') }}</div>
+        </el-tab-pane>
+
+        <!-- 发送队列 -->
+        <el-tab-pane :label="$t('sendQueue')" name="queue">
+          <div class="tools-actions">
+            <el-button size="small" :loading="loading" @click="loadTasks">{{ $t('refresh') }}</el-button>
+          </div>
+          <el-table :data="tasks" size="small" v-loading="loading">
+            <el-table-column prop="subject" :label="$t('subject')" min-width="200" show-overflow-tooltip/>
+            <el-table-column :label="$t('queueRecipients')" width="100">
+              <template #default="{ row }">{{ row.total || row.recipients }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('queueProgress')" width="140">
+              <template #default="{ row }">
+                {{ row.bulk ? (row.sent + '/' + (row.total || 0)) : '-' }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('status')" width="100">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.status === 3 ? 'danger' : (row.status === 2 ? 'success' : 'info')">
+                  {{ queueStatus(row.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="error" :label="$t('remark')" min-width="160" show-overflow-tooltip/>
+            <el-table-column :label="$t('action')" width="150">
+              <template #default="{ row }">
+                <el-button v-if="row.status === 3" size="small" text type="primary" @click="retryTask(row)">
+                  {{ $t('queueRetry') }}
+                </el-button>
+                <el-button size="small" text type="danger" @click="deleteTaskRow(row)">{{ $t('delete') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="tools-empty" v-if="!loading && !tasks.length">{{ $t('queueEmpty') }}</div>
+        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -108,6 +171,27 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="ruleShow" :title="ruleForm.ruleId ? $t('change') : $t('add')" width="520px">
+      <el-input v-model="ruleForm.name" :placeholder="$t('ruleName')" class="tools-field"/>
+      <div class="rule-section">{{ $t('ruleConditions') }}</div>
+      <el-input v-model="ruleForm.conditions.fromContains" :placeholder="$t('ruleFromContains')" class="tools-field"/>
+      <el-input v-model="ruleForm.conditions.toContains" :placeholder="$t('ruleToContains')" class="tools-field"/>
+      <el-input v-model="ruleForm.conditions.subjectContains" :placeholder="$t('ruleSubjectContains')" class="tools-field"/>
+      <el-checkbox v-model="ruleForm.conditions.hasAttachment" class="tools-field">{{ $t('filterHasAttachment') }}</el-checkbox>
+      <div class="rule-section">{{ $t('ruleActions') }}</div>
+      <el-select v-model="ruleForm.actions.labelId" clearable :placeholder="$t('filterLabel')" class="tools-field rule-select">
+        <el-option v-for="item in labels" :key="item.labelId" :value="item.labelId" :label="item.name"/>
+      </el-select>
+      <div class="rule-actions-row">
+        <el-checkbox v-model="ruleForm.actions.markRead">{{ $t('ruleMarkRead') }}</el-checkbox>
+        <el-checkbox v-model="ruleForm.actions.star">{{ $t('star') }}</el-checkbox>
+      </div>
+      <template #footer>
+        <el-button @click="ruleShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="saveRule">{{ $t('save') }}</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="importShow" :title="$t('importCsv')" width="520px">
       <div class="tools-hint">{{ $t('importCsvHint') }}</div>
       <el-input v-model="importContent" type="textarea" :rows="10" :placeholder="$t('importCsvPlaceholder')"/>
@@ -123,9 +207,12 @@
   import {onMounted, reactive, ref, watch} from 'vue'
   import {
     contactAdd, contactDelete, contactExport, contactImport, contactList, contactSet,
+    ruleAdd, ruleDelete, ruleList, ruleSet,
     signatureAdd, signatureDelete, signatureList, signatureSet,
+    taskDelete, taskList, taskRetry,
     templateAdd, templateDelete, templateList, templateSet
   } from '@/request/mail-tools.js'
+  import {labelList} from '@/request/label.js'
 
   defineOptions({name: 'mail-tools'})
 
@@ -134,6 +221,16 @@
   const saving = ref(false)
 
   const templates = ref([])
+  const rules = ref([])
+  const tasks = ref([])
+  const labels = ref([])
+  const ruleShow = ref(false)
+  const ruleForm = reactive({
+    ruleId: null,
+    name: '',
+    conditions: {fromContains: '', toContains: '', subjectContains: '', hasAttachment: false},
+    actions: {labelId: null, markRead: false, star: false}
+  })
   const signatures = ref([])
   const contacts = ref([])
   const keyword = ref('')
@@ -276,10 +373,116 @@
     URL.revokeObjectURL(url)
   }
 
+  // ===== 收信规则 =====
+  function loadRules() {
+    loading.value = true
+    ruleList().then(list => {
+      rules.value = list || []
+    }).catch(() => {}).finally(() => {
+      loading.value = false
+    })
+    labelList().then(list => {
+      labels.value = list || []
+    }).catch(() => {})
+  }
+
+  function describeRule(row) {
+    const conditions = row.conditions ? JSON.parse(row.conditions) : {}
+    const parts = []
+    if (conditions.fromContains) parts.push(t('ruleFrom') + ': ' + conditions.fromContains)
+    if (conditions.toContains) parts.push(t('ruleTo') + ': ' + conditions.toContains)
+    if (conditions.subjectContains) parts.push(t('subject') + ': ' + conditions.subjectContains)
+    if (Number(conditions.hasAttachment) === 1) parts.push(t('filterHasAttachment'))
+    return parts.join(' · ') || '-'
+  }
+
+  function openRule(row) {
+    const conditions = row?.conditions ? JSON.parse(row.conditions) : {}
+    const actions = row?.actions ? JSON.parse(row.actions) : {}
+
+    ruleForm.ruleId = row?.ruleId || null
+    ruleForm.name = row?.name || ''
+    ruleForm.conditions = {
+      fromContains: conditions.fromContains || '',
+      toContains: conditions.toContains || '',
+      subjectContains: conditions.subjectContains || '',
+      hasAttachment: Number(conditions.hasAttachment) === 1
+    }
+    ruleForm.actions = {
+      labelId: actions.labelId || null,
+      markRead: Number(actions.markRead) === 1,
+      star: Number(actions.star) === 1
+    }
+    ruleShow.value = true
+  }
+
+  function saveRule() {
+    saving.value = true
+    const payload = {
+      ruleId: ruleForm.ruleId,
+      name: ruleForm.name,
+      conditions: {
+        fromContains: ruleForm.conditions.fromContains,
+        toContains: ruleForm.conditions.toContains,
+        subjectContains: ruleForm.conditions.subjectContains,
+        hasAttachment: ruleForm.conditions.hasAttachment ? 1 : 0
+      },
+      actions: {
+        labelId: ruleForm.actions.labelId || 0,
+        markRead: ruleForm.actions.markRead ? 1 : 0,
+        star: ruleForm.actions.star ? 1 : 0
+      }
+    }
+
+    const request = ruleForm.ruleId ? ruleSet : ruleAdd
+    request(payload).then(() => {
+      ruleShow.value = false
+      loadRules()
+    }).catch(() => {}).finally(() => {
+      saving.value = false
+    })
+  }
+
+  function toggleRule(row) {
+    ruleSet({ruleId: row.ruleId, enabled: Number(row.enabled) === 1 ? 0 : 1}).then(loadRules).catch(() => {})
+  }
+
+  function removeRule(row) {
+    ElMessageBox.confirm(t('delConfirm', {msg: row.name}), {
+      confirmButtonText: t('confirm'), cancelButtonText: t('cancel'), type: 'warning'
+    }).then(() => ruleDelete(row.ruleId)).then(loadRules).catch(() => {})
+  }
+
+  // ===== 发送队列 =====
+  function loadTasks() {
+    loading.value = true
+    taskList({size: 50}).then(list => {
+      tasks.value = list || []
+    }).catch(() => {}).finally(() => {
+      loading.value = false
+    })
+  }
+
+  function queueStatus(status) {
+    return [t('queueStatusPending'), t('queueStatusRunning'), t('queueStatusDone'), t('queueStatusFailed')][Number(status)] || '-'
+  }
+
+  function retryTask(row) {
+    taskRetry(row.taskId).then(loadTasks).catch(() => {})
+  }
+
+  function deleteTaskRow(row) {
+    ElMessageBox.confirm(t('delConfirm', {msg: row.subject || ''}), {
+      confirmButtonText: t('confirm'), cancelButtonText: t('cancel'), type: 'warning'
+    }).then(() => taskDelete(row.taskId)).then(loadTasks).catch(() => {})
+  }
+
   watch(tab, value => {
     if (value === 'template') loadTemplates()
     if (value === 'signature') loadSignatures()
     if (value === 'contact') loadContacts()
+    if (value === 'rule') loadRules()
+    if (value === 'queue') loadTasks()
   })
 
   onMounted(loadTemplates)
@@ -322,7 +525,27 @@
     color: var(--el-text-color-secondary);
   }
 
-  .tools-empty {
+.rule-section {
+  margin: 6px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rule-actions-row {
+  display: flex;
+  gap: 16px;
+}
+
+.rule-select {
+  width: 100%;
+}
+
+.rule-desc {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.tools-empty {
     padding: 16px 0;
     text-align: center;
     font-size: 13px;

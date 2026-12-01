@@ -19,6 +19,41 @@ const emailFtsService = {
 			.slice(0, INDEX_TEXT_MAX);
 	},
 
+	// CJK 按二元组切分，让 2 个字的词也能命中；拉丁文/数字整词保留
+	bigramTokens(value) {
+		const text = this.normalize(value).toLowerCase();
+		const tokens = [];
+		const cjk = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/;
+
+		let buffer = '';
+		for (let i = 0; i < text.length; i++) {
+			const char = text[i];
+			if (cjk.test(char)) {
+				buffer += char;
+				continue;
+			}
+
+			if (buffer.length > 1) {
+				for (let j = 0; j < buffer.length - 1; j++) tokens.push(buffer.slice(j, j + 2));
+			} else if (buffer.length === 1) {
+				tokens.push(buffer);
+			}
+			buffer = '';
+		}
+
+		if (buffer.length > 1) {
+			for (let j = 0; j < buffer.length - 1; j++) tokens.push(buffer.slice(j, j + 2));
+		} else if (buffer.length === 1) {
+			tokens.push(buffer);
+		}
+
+		// 拉丁词按空格切
+		const latin = text.replace(/[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]+/g, ' ');
+		latin.split(/\s+/).filter(item => item.length >= 2).slice(0, 40).forEach(item => tokens.push(item));
+
+		return Array.from(new Set(tokens)).slice(0, 60);
+	},
+
 	async index(c, row) {
 		try {
 			if (!row?.emailId) return;
@@ -26,6 +61,13 @@ const emailFtsService = {
 			await c.env.db.prepare(
 				'INSERT INTO email_fts(rowid, subject, text, send_email, name) VALUES (?, ?, ?, ?, ?)'
 			).bind(row.emailId, row.subject || '', text, row.sendEmail || '', row.name || '').run();
+
+			// 短词索引：subject2/text2 都是 bigram 串
+			const subject2 = this.bigramTokens(row.subject || '').join(' ');
+			const text2 = this.bigramTokens(text).join(' ');
+			await c.env.db.prepare(
+				'INSERT INTO email_fts_short(rowid, subject2, text2) VALUES (?, ?, ?)'
+			).bind(row.emailId, subject2, text2).run();
 		} catch (e) {
 			console.warn('fts index failed: ' + (e?.message || e));
 		}
@@ -36,6 +78,12 @@ const emailFtsService = {
 			await c.env.db.prepare('DELETE FROM email_fts WHERE rowid = ?').bind(emailId).run();
 		} catch (e) {
 			console.warn('fts delete failed: ' + (e?.message || e));
+		}
+
+		try {
+			await c.env.db.prepare('DELETE FROM email_fts_short WHERE rowid = ?').bind(emailId).run();
+		} catch (e) {
+			console.warn('fts short delete failed: ' + (e?.message || e));
 		}
 	},
 
@@ -57,6 +105,18 @@ const emailFtsService = {
 		if (!query) return null;
 		if (String(text || '').trim().length < 3) return null;
 		return { query, sql: 'email.email_id IN (SELECT rowid FROM email_fts WHERE email_fts MATCH ?)' };
+	},
+
+	// 短词（1~2 个字符）走 bigram 索引；仍然没有命中词时返回 null
+	matchShortSql(text) {
+		const trimmed = String(text || '').trim();
+		if (!trimmed || trimmed.length >= 3) return null;
+
+		const tokens = this.bigramTokens(trimmed);
+		if (tokens.length === 0) return null;
+
+		const query = tokens.map(item => '"' + item.replace(/"/g, '') + '"').join(' AND ');
+		return { query, sql: 'email.email_id IN (SELECT rowid FROM email_fts_short WHERE email_fts_short MATCH ?)' };
 	},
 
 	// 重建索引（/init 时调用）：游标分页推进，单次最多处理 maxRows 条
