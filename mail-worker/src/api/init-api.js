@@ -3,6 +3,8 @@ import result from '../model/result';
 import { dbInit } from '../init/init';
 import emailFtsService from '../service/email-fts-service';
 import userContext from '../security/user-context';
+import BizError from '../error/biz-error';
+import { t } from '../i18n/i18n';
 import constant from '../const/constant';
 import KvConst from '../const/kv-const';
 
@@ -31,7 +33,7 @@ app.get('/init/status', async (c) => {
 app.post('/admin/db-upgrade', async (c) => {
 	const user = userContext.getUser(c);
 	if (!user || user.email !== c.env.admin) {
-		return c.json(result.err('仅管理员可执行'));
+		throw new BizError(t('onlyAdminAllowed'), 403);
 	}
 
 	await dbInit.init(c);

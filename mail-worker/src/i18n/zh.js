@@ -10,6 +10,7 @@ const zh = {
 	alertQueueFailed: '重试队列失败任务 {{count}} 个，超过阈值 {{threshold}}',
 	loginLocked: '密码错误次数过多，请 {{minutes}} 分钟后再试',
 	totpNotEnabled: '当前未开启两步验证',
+	onlyAdminAllowed: '仅管理员可执行该操作',
 	apiKeyNameEmpty: '密钥名称不能为空',
 	apiKeyInvalid: 'API Key 无效',
 	apiKeyDisabled: 'API Key 已停用',

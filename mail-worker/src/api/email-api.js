@@ -8,6 +8,8 @@ import sendTaskService from '../service/send-task-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
 import attService from '../service/att-service';
+import BizError from '../error/biz-error';
+import { t } from '../i18n/i18n';
 
 app.get('/email/list', async (c) => {
 	const data = await emailService.list(c, c.req.query(), userContext.getUserId(c));
@@ -105,7 +107,7 @@ app.get('/email/export', async (c) => {
 app.post('/email/fts/rebuild', async (c) => {
 	const user = userContext.getUser(c);
 	if (user.email !== c.env.admin) {
-		return c.json(result.err('仅管理员可执行'));
+		throw new BizError(t('onlyAdminAllowed'), 403);
 	}
 
 	const params = await c.req.json().catch(() => ({}));

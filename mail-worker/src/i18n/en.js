@@ -10,6 +10,7 @@ const en = {
 	alertQueueFailed: '{{count}} failed retry tasks (threshold {{threshold}})',
 	loginLocked: 'Too many failed attempts, please retry in {{minutes}} minutes',
 	totpNotEnabled: 'Two-factor authentication is not enabled',
+	onlyAdminAllowed: 'Only administrators can perform this action',
 	apiKeyNameEmpty: 'Key name is required',
 	apiKeyInvalid: 'Invalid API key',
 	apiKeyDisabled: 'This API key is disabled',
