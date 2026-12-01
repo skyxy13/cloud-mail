@@ -40,6 +40,11 @@
             <span class="label-count">{{ item.emailCount || 0 }}</span>
           </el-menu-item>
         </template>
+        <el-menu-item @click="router.push({name: 'mail-tools'})" index="mail-tools"
+                      :class="route.meta.name === 'mail-tools' ? 'choose-item' : ''">
+          <Icon icon="fluent:mail-template-20-regular" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 16px">{{$t('mailTools')}}</span>
+        </el-menu-item>
         <el-menu-item @click="router.push({name: 'setting'})" index="setting"
                       :class="route.meta.name === 'setting' ? 'choose-item' : ''">
           <Icon icon="fluent:settings-48-regular" width="20" height="20" />

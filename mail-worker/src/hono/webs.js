@@ -30,4 +30,5 @@ import '../api/label-api'
 import '../api/auth-api'
 import '../api/dashboard-api'
 import '../api/push-api'
+import '../api/mail-tools-api'
 export default app;

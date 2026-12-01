@@ -115,6 +115,20 @@
           <div class="att-clear" @click="clearContent">
             <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
           </div>
+          <el-dropdown trigger="click" @command="applyTemplate">
+            <div class="att-add" :title="t('insertTemplate')">
+              <Icon icon="fluent:mail-template-24-regular" width="24" height="24"/>
+            </div>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="item in templates" :key="item.templateId" :command="item">
+                  {{ item.name }}
+                </el-dropdown-item>
+                <el-dropdown-item v-if="!templates.length" disabled>{{ t('noTemplates') }}</el-dropdown-item>
+                <el-dropdown-item command="manage" divided>{{ t('manageTemplates') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <div class="att-list">
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
@@ -198,6 +212,7 @@ import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {formatBytes} from "@/utils/file-utils.js";
+import {contactList, signatureFor, templateList} from "@/request/mail-tools.js";
 import {attUpload} from "@/request/att.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
@@ -844,7 +859,68 @@ function formatImage(content) {
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
+// ===== 模板 / 签名 / 通讯录 =====
+const templates = ref([])
+
+function loadTemplates() {
+  templateList().then(list => {
+    templates.value = list || []
+  }).catch(() => {})
+}
+
+function applyTemplate(command) {
+  if (command === 'manage') {
+    router.push({name: 'mail-tools'})
+    return
+  }
+
+  if (!command) return
+
+  if (command.subject && !form.subject) {
+    form.subject = command.subject
+  }
+
+  if (command.content) {
+    const current = editor.value?.getContent ? editor.value.getContent() : form.content
+    const merged = (current || '') + command.content
+    if (editor.value?.setContent) {
+      editor.value.setContent(merged)
+    }
+    form.content = merged
+  }
+
+  ElMessage({message: t('templateApplied'), type: 'success', plain: true})
+}
+
+// 打开写信时自动带上默认签名（按发件域名匹配）
+function appendSignature() {
+  signatureFor(form.sendEmail).then(signature => {
+    if (!signature?.content) return
+    const current = editor.value?.getContent ? editor.value.getContent() : form.content
+    if (current && current.includes(signature.content)) return
+
+    const merged = (current || '') + '<br>' + signature.content
+    if (editor.value?.setContent) {
+      editor.value.setContent(merged)
+    }
+    form.content = merged
+  }).catch(() => {})
+}
+
+// 通讯录补全：把联系人合进收件人最近记录里
+function mergeContacts() {
+  contactList({size: 500}).then(list => {
+    if (!list?.length) return
+    const emails = list.map(item => item.email).filter(Boolean)
+    const merged = Array.from(new Set([...emails, ...(writerStore.sendRecipientRecord || [])]))
+    writerStore.sendRecipientRecord = merged.slice(0, 500)
+  }).catch(() => {})
+}
+
 function open() {
+  loadTemplates()
+  mergeContacts()
+
   if (!accountStore.currentAccount.email) {
     form.sendEmail = userStore.user.email;
     form.accountId = userStore.user.account.accountId;
@@ -856,6 +932,9 @@ function open() {
   }
   show.value = true;
   editor.value.focus()
+
+  // 新建写信（不是回复/转发/草稿）才自动加签名
+  setTimeout(appendSignature, 300)
 }
 
 function openDraft(draft) {

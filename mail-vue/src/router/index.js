@@ -42,6 +42,16 @@ const routes = [
                 }
             },
             {
+                path: '/mail-tools',
+                name: 'mail-tools',
+                component: () => import('@/views/mail-tools/index.vue'),
+                meta: {
+                    title: 'mailTools',
+                    name: 'mail-tools',
+                    menu: true
+                }
+            },
+            {
                 path: '/starred',
                 name: 'star',
                 component: () => import('@/views/star/index.vue'),
