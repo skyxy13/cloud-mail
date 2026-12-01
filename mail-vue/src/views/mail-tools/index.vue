@@ -270,8 +270,11 @@
     templateAdd, templateDelete, templateList, templateSet
   } from '@/request/mail-tools.js'
   import {labelList} from '@/request/label.js'
+  import {useI18n} from 'vue-i18n'
 
   defineOptions({name: 'mail-tools'})
+
+  const {t} = useI18n()
 
   const tab = ref('template')
   const loading = ref(false)
