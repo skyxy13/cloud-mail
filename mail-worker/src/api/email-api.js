@@ -29,6 +29,13 @@ app.post('/email/send', async (c) => {
 	return c.json(result.ok(email));
 });
 
+// 重发某条已发送邮件（失败 / 退信后可重试）
+app.post('/email/resend', async (c) => {
+	const params = await c.req.json();
+	const email = await emailService.resend(c, Number(params.emailId), userContext.getUserId(c));
+	return c.json(result.ok(email));
+});
+
 app.put('/email/read', async (c) => {
 	await emailService.read(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());

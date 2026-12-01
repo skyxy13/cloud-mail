@@ -1,4 +1,5 @@
 import { env, SELF } from 'cloudflare:test';
+import { eq } from 'drizzle-orm';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { dbInit } from '../src/init/init';
 import settingService from '../src/service/setting-service';
@@ -9,6 +10,11 @@ import sendWebhookService from '../src/service/send-webhook-service';
 import suppressionService from '../src/service/suppression-service';
 import draftService from '../src/service/draft-service';
 import scheduleService from '../src/service/schedule-service';
+import orm from '../src/entity/orm';
+import setting from '../src/entity/setting';
+import emailTable from '../src/entity/email';
+import account from '../src/entity/account';
+import user from '../src/entity/user';
 
 function makeContext(body = '', headers = {}) {
 	const store = new Map();
@@ -249,5 +255,48 @@ describe('scheduled send', () => {
 		const row = await env.db.prepare(`SELECT status, error FROM email_schedule WHERE params = 'not-json'`).first();
 		expect(row.status).toBe(3);
 		expect(row.error).toBe('invalid params');
+	});
+});
+
+describe('resend sent email', () => {
+	it('resends a failed email and updates status', async () => {
+		const c = makeContext();
+		await orm(c).update(setting).set({
+			sendProviders: JSON.stringify({'example.com': {provider: 'resend', token: 're_test_token'}})
+		}).run();
+		await settingService.refresh(c);
+
+		const userRow = await orm(c).insert(user).values({
+			email: 'resend-admin@example.com', password: 'x', salt: 's', type: 1
+		}).returning().get();
+		const accountRow = await orm(c).insert(account).values({
+			email: 'resend-sender@example.com', name: 'sender', userId: userRow.userId,
+			status: 0, allReceive: 0, sort: 0, isDel: 0
+		}).returning().get();
+
+		const row = await orm(c).insert(emailTable).values({
+			sendEmail: accountRow.email, name: 'sender', accountId: accountRow.accountId, userId: userRow.userId,
+			subject: 'resend me', text: 'hi', content: '<p>hi</p>',
+			recipient: JSON.stringify([{address: 'someone@outside-test.com', name: ''}]),
+			cc: '[]', bcc: '[]', type: 1, status: 8, message: 'boom', provider: 'resend',
+			createTime: '2026-01-01 00:00:00', isDel: 0
+		}).returning().get();
+
+		const calls = [];
+		globalThis.fetch = vi.fn(async (url, options) => {
+			calls.push({url: String(url), options});
+			return new Response(JSON.stringify({id: 'resend-ok-1'}), {status: 200, headers: {'content-type': 'application/json'}});
+		});
+
+		const updated = await emailService.resend(c, row.emailId, userRow.userId);
+		expect(calls.length).toBe(1);
+		expect(updated.status).toBe(1);
+		expect(updated.providerEmailId).toBe('resend-ok-1');
+	});
+
+	it('rejects resend for another user', async () => {
+		const c = makeContext();
+		const row = await orm(c).select().from(emailTable).where(eq(emailTable.subject, 'resend me')).get();
+		await expect(emailService.resend(c, row.emailId, 987654)).rejects.toThrow();
 	});
 });

@@ -11,6 +11,7 @@
                :highlight-text="sendStore.searchParams.text"
                @jump="jumpContent"
                :type="'send'"
+               :resend="resendEmail"
   >
   </emailScroll>
 </template>
@@ -20,10 +21,14 @@ import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {useSendStore} from "@/store/send.js";
 import emailScroll from "@/components/email-scroll/index.vue"
-import {emailList, emailDelete} from "@/request/email.js";
+import {emailList, emailDelete, emailResend} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
 import {defineOptions, onMounted, ref, watch} from "vue";
 import router from "@/router/index.js";
+import {ElMessage, ElMessageBox} from "element-plus";
+import {useI18n} from "vue-i18n";
+const {t} = useI18n();
+const resendLoadingId = ref(null);
 
 defineOptions({
   name: 'send'
@@ -63,6 +68,24 @@ function addStar(email) {
 
 function cancelStar(email) {
   emailStore.starScroll?.deleteEmail([email.emailId])
+}
+
+// 重发失败/退信的邮件
+function resendEmail(email) {
+  if (!email?.emailId) return
+  ElMessageBox.confirm(t('resendConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    resendLoadingId.value = email.emailId
+    emailResend(email.emailId).then(() => {
+      ElMessage({message: t('resendSuccess'), type: 'success', plain: true})
+      sendScroll.value.refreshList()
+    }).finally(() => {
+      resendLoadingId.value = null
+    })
+  }).catch(() => {})
 }
 
 function getEmailList(emailId, size) {

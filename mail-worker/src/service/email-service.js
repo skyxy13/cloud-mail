@@ -31,6 +31,7 @@ import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
 import suppressionService from './suppression-service';
+import r2Service from './r2-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -408,6 +409,164 @@ const emailService = {
 	},
 
 	// 发送入口：公共校验、参数准备、渠道选择和结果汇总。
+	// 重发：把某条已发送记录按原参数重新投递一次（附件从存储读回）
+	async resend(c, emailId, userId) {
+
+		const emailRow = await this.selectById(c, emailId);
+
+		if (!emailRow) {
+			throw new BizError(t('notExistEmail'));
+		}
+
+		if (emailRow.userId !== userId) {
+			throw new BizError(t('noUserEmail'), 403);
+		}
+
+		if (emailRow.type !== emailConst.type.SEND) {
+			throw new BizError(t('resendOnlySent'));
+		}
+
+		const setting = await settingService.query(c);
+		const { sendProviders, send } = setting;
+		// refresh 写进上下文的副本里没有 domainList，这里兜底
+		const domainList = Array.isArray(setting.domainList) && setting.domainList.length > 0
+			? setting.domainList
+			: (c.env.domain || []).map(item => '@' + item);
+
+		if (send === settingConst.send.CLOSE) {
+			throw new BizError(t('disabledSend'), 403);
+		}
+
+		const accountRow = await accountService.selectById(c, emailRow.accountId);
+		if (!accountRow || accountRow.userId !== userId) {
+			throw new BizError(t('noUserAccount'), 403);
+		}
+
+		const receiveEmail = this.parseAddressList(emailRow.recipient);
+		if (receiveEmail.length === 0) {
+			throw new BizError(t('emptyEmail'));
+		}
+		const ccEmail = this.normalizeAddressList(this.parseAddressList(emailRow.cc));
+		const bccEmail = this.normalizeAddressList(this.parseAddressList(emailRow.bcc));
+
+		const domain = emailUtils.getDomain(accountRow.email);
+		const providerConfig = sendProviders[domain];
+		const useCloudflareEmail = !!c.env.email;
+		const allInternal = [...receiveEmail, ...ccEmail, ...bccEmail].every(item => {
+			return domainList.includes('@' + emailUtils.getDomain(item));
+		});
+
+		if (!allInternal) {
+			await this.checkSuppression(c, [...receiveEmail, ...ccEmail, ...bccEmail]);
+			await this.checkDomainQuota(c, domain, receiveEmail.length + ccEmail.length + bccEmail.length);
+		}
+
+		if (!useCloudflareEmail && !providerConfig && !allInternal) {
+			throw new BizError(t('noSendProvider'));
+		}
+
+		// 附件：从 attachments 表 + 存储读回 base64
+		const attachments = [];
+		const attRows = await attService.selectByEmailIds(c, [emailId]);
+		for (const item of attRows) {
+			const obj = await r2Service.getObj(c, item.key);
+			if (!obj) continue;
+			const buffer = await obj.arrayBuffer();
+			attachments.push({
+				filename: item.filename,
+				content: this.bytesToBase64(new Uint8Array(buffer)),
+				type: item.mimeType || 'application/octet-stream'
+			});
+		}
+
+		const sendParams = {
+			name: emailRow.name,
+			accountEmail: accountRow.email,
+			receiveEmail,
+			ccEmail,
+			bccEmail,
+			subject: emailRow.subject,
+			text: emailRow.text,
+			html: emailRow.content,
+			replyTo: emailRow.replyTo || '',
+			attachments,
+			sendType: '',
+			messageId: null
+		};
+
+		const headers = this.replyHeaders(sendParams);
+		const providerAttachments = await this.toProviderAttachments(attachments);
+
+		const groups = receiveEmail.map(address => [address]);
+		let providerEmailId = null;
+		let firstError = null;
+
+		for (const group of groups) {
+			try {
+				const result = await sendProviderService.send(providerConfig || {}, {
+					from: { email: accountRow.email, name: sendParams.name },
+					to: group,
+					cc: ccEmail,
+					bcc: bccEmail,
+					subject: sendParams.subject,
+					text: sendParams.text,
+					html: sendParams.html,
+					replyTo: sendParams.replyTo,
+					headers,
+					attachments: providerAttachments
+				});
+				providerEmailId = providerEmailId || result.id || null;
+			} catch (error) {
+				firstError = error;
+				break;
+			}
+		}
+
+		if (firstError) {
+			await orm(c).update(email).set({
+				status: emailConst.status.FAILED,
+				message: firstError.message || String(firstError)
+			}).where(eq(email.emailId, emailId)).run();
+			throw new BizError(firstError.message || String(firstError));
+		}
+
+		await orm(c).update(email).set({
+			status: emailConst.status.SENT,
+			message: null,
+			provider: providerConfig?.provider || (useCloudflareEmail ? 'cloudflare' : emailRow.provider),
+			providerEmailId,
+			createTime: sql`CURRENT_TIMESTAMP`
+		}).where(eq(email.emailId, emailId)).run();
+
+		await this.addDomainQuotaUsage(c, domain, receiveEmail.length);
+
+		const updated = await this.selectById(c, emailId);
+		return updated || emailRow;
+	},
+
+	// 分块转 base64，避免大附件把调用栈打爆
+	bytesToBase64(bytes) {
+		let binary = '';
+		const chunk = 0x8000;
+		for (let i = 0; i < bytes.length; i += chunk) {
+			binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+		}
+		return btoa(binary);
+	},
+
+	// recipient/cc/bcc 在库里是 JSON 字符串
+	parseAddressList(value) {
+		if (!value) return [];
+		if (Array.isArray(value)) return value.map(item => typeof item === 'string' ? item : item?.address).filter(Boolean);
+		try {
+			const parsed = JSON.parse(value);
+			if (!Array.isArray(parsed)) return [];
+			return parsed.map(item => typeof item === 'string' ? item : item?.address).filter(Boolean);
+		} catch (e) {
+			return String(value).split(',').map(item => item.trim()).filter(Boolean);
+		}
+	},
+
 	async send(c, params, userId) {
 		let {
 			accountId, //发送账号id

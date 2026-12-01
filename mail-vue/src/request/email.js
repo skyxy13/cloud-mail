@@ -17,6 +17,11 @@ export function emailRead(emailIds) {
     return http.put('/email/read', {emailIds})
 }
 
+// 重发某条已发送邮件（失败/退信后重试）
+export function emailResend(emailId) {
+    return http.post('/email/resend', {emailId})
+}
+
 export function emailSend(form,progress) {
     return http.post('/email/send', form,{
         onUploadProgress: (e) => {

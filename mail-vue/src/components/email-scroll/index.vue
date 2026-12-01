@@ -180,6 +180,14 @@
               </div>
             </template>
           </el-dropdown-item>
+          <el-dropdown-item v-if="props.type === 'send' && canResend(rightClickEmail)" @click="resendRightClick">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="ion:reload" width="19" height="19"/>
+                <span>{{t('resend')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
           <el-dropdown-item v-if="['email','send', 'star'].includes(props.type)" @click="openForward(rightClickEmail)">
             <template #default>
               <div class="right-dropdown-item">
@@ -299,7 +307,9 @@ const props = defineProps({
   highlightText: {
     type: String,
     default: ''
-  }
+  },
+  // 重发已发送邮件（失败/退信后可重试）
+  resend: Function
 })
 
 const emit = defineEmits(['jump', 'refresh-before', 'refresh-success', 'delete-draft', 'right-search'])
@@ -518,6 +528,18 @@ function visibleChange(e) {
   if (!e && rightClickEmail.value.rightChecked) {
     rightClickEmail.value.rightChecked = false
   }
+}
+
+// 只有「已发送」里失败/退信的邮件才允许重发（status: 3=退信 8=失败）
+const canResend = (email) => {
+  if (!email) return false
+  const status = Number(email.status)
+  return status === 3 || status === 8
+}
+
+function resendRightClick() {
+  if (!canResend(rightClickEmail.value)) return
+  props.resend?.(rightClickEmail.value)
 }
 
 const handleContextmenu = (event, email) => {

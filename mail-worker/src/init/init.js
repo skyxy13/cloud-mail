@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB', 'v3_16DB'
 ];
 
 const dbInit = {
@@ -41,6 +41,7 @@ const dbInit = {
 		await this.v3_13DB(c);
 		await this.v3_14DB(c);
 		await this.v3_15DB(c);
+		await this.v3_16DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -57,6 +58,88 @@ const dbInit = {
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
 		}
+	},
+
+	// v3_16：一次性建好后续功能所需的表（审计日志 / 发送队列 / Push 订阅 / TOTP / 标签 / 全文索引）
+	async v3_16DB(c) {
+		const statements = [
+			`CREATE TABLE IF NOT EXISTS audit_log (
+				audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				email TEXT NOT NULL DEFAULT '',
+				action TEXT NOT NULL DEFAULT '',
+				target TEXT NOT NULL DEFAULT '',
+				detail TEXT NOT NULL DEFAULT '',
+				ip TEXT NOT NULL DEFAULT '',
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_audit_log_create_time ON audit_log(create_time)`,
+			`CREATE TABLE IF NOT EXISTS send_task (
+				task_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				account_id INTEGER NOT NULL DEFAULT 0,
+				payload TEXT NOT NULL DEFAULT '{}',
+				payload_key TEXT NOT NULL DEFAULT '',
+				status INTEGER NOT NULL DEFAULT 0,
+				attempts INTEGER NOT NULL DEFAULT 0,
+				error TEXT NOT NULL DEFAULT '',
+				next_time DATETIME,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_send_task_status ON send_task(status, next_time)`,
+			`CREATE TABLE IF NOT EXISTS push_subscription (
+				sub_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				endpoint TEXT NOT NULL DEFAULT '',
+				p256dh TEXT NOT NULL DEFAULT '',
+				auth TEXT NOT NULL DEFAULT '',
+				ua TEXT NOT NULL DEFAULT '',
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_push_subscription_endpoint ON push_subscription(endpoint)`,
+			`CREATE TABLE IF NOT EXISTS email_label (
+				label_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				color TEXT NOT NULL DEFAULT '',
+				sort INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE TABLE IF NOT EXISTS email_label_rel (
+				rel_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				label_id INTEGER NOT NULL DEFAULT 0,
+				email_id INTEGER NOT NULL DEFAULT 0,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_email_label_rel ON email_label_rel(label_id, email_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_email_label_rel_email ON email_label_rel(user_id, email_id)`,
+			`CREATE VIRTUAL TABLE IF NOT EXISTS email_fts USING fts5(
+				subject, text, send_email, name,
+				content='',
+				tokenize='unicode61'
+			)`
+		];
+		await c.env.db.batch(statements.map(sql => c.env.db.prepare(sql)));
+
+		// ALTER 不是幂等的，单独执行并忽略重复列
+		for (const sql of [
+			`ALTER TABLE user ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE user ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		// 审计日志权限项
+		await c.env.db.batch([
+			c.env.db.prepare(`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (111, '审计日志', NULL, 0, 1, 7)`),
+			c.env.db.prepare(`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (112, '日志查看', 'audit:query', 111, 2, 0)`)
+		]);
 	},
 
 	// 权限按域名配置「可添加邮箱数量」：role.domain_account_limit 存 {"域名":数量}
