@@ -1,6 +1,7 @@
-import {ElMessageBox} from 'element-plus'
+import {ElMessage, ElMessageBox} from 'element-plus'
 import i18n from '@/i18n/index.js'
 import {initStatus} from '@/request/init.js'
+import {dbUpgrade} from '@/request/init.js'
 
 // 同一次会话里用户确认过就不再重复弹，避免每个请求都打断
 let acknowledged = false
@@ -33,12 +34,22 @@ export async function checkMigration(force = false) {
             : t('migrationInitDesc')
 
         // 不 await：init() 需要先撤掉首屏 loading 遮罩，弹窗才能点击
-        ElMessageBox.alert(message, title, {
-            confirmButtonText: t('iKnowIt'),
+        ElMessageBox.confirm(message + '<br><br>' + t('migrationAdminHint'), title, {
+            confirmButtonText: t('migrationUpgradeNow'),
+            cancelButtonText: t('migrationLater'),
             dangerouslyUseHTMLString: true,
             showClose: false,
             closeOnClickModal: false,
             type: 'warning'
+        }).then(async () => {
+            // 管理员用登录态直接升级，不需要再记 JWT_SECRET
+            try {
+                const result = await dbUpgrade()
+                ElMessage({message: t('migrationDone', {version: result?.dbVersion || ''}), type: 'success', plain: true})
+                setTimeout(() => window.location.reload(), 800)
+            } catch (e) {
+                ElMessage({message: e?.message || t('migrationFailed'), type: 'error', plain: true})
+            }
         }).catch(() => {})
         acknowledged = true
         return true
