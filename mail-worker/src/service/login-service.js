@@ -20,6 +20,7 @@ import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
 import rateLimitService from './rate-limit-service';
+import reqUtils from '../utils/req-utils';
 import totpUtils from '../utils/totp-utils';
 
 const loginService = {
@@ -312,14 +313,18 @@ const loginService = {
 
 		}
 
-		// 记录每个会话的来源信息，便于「登录设备」里识别与踢出
+		// 记录每个会话的来源信息，便于「登录设备」里识别与踢出。
+		// 注意：必须从当前请求头解析，userRow 里的字段是上一次登录写的，登录这一刻还是旧值。
 		if (!authInfo.sessions) authInfo.sessions = {};
+		const ua = reqUtils.getUserAgent(c);
+		const nowIso = dayjs().toISOString();
 		authInfo.sessions[uuid] = {
 			ip: this.clientIp(c),
-			device: userRow.device || '',
-			browser: userRow.browser || '',
-			os: userRow.os || '',
-			time: dayjs().toISOString()
+			device: ua.device || '',
+			browser: ua.browser || '',
+			os: ua.os || '',
+			time: nowIso,
+			last: nowIso
 		};
 
 		await userService.updateUserInfo(c, userRow.userId);

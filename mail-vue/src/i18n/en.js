@@ -18,6 +18,8 @@ const en = {
     totpEnabledMsg: 'Two-factor authentication enabled',
     totpDisabledMsg: 'Two-factor authentication disabled',
     loginDevices: 'Signed-in devices',
+    deviceLoginAt: 'Signed in at {time}',
+    deviceLastActive: 'Last active {time}',
     currentDevice: 'This device',
     unknownDevice: 'Unknown device',
     kick: 'Sign out',

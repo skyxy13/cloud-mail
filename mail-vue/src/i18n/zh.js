@@ -18,6 +18,8 @@ const zh = {
     totpEnabledMsg: '两步验证已开启',
     totpDisabledMsg: '两步验证已关闭',
     loginDevices: '登录设备',
+    deviceLoginAt: '登录于 {time}',
+    deviceLastActive: '最近活动 {time}',
     currentDevice: '当前设备',
     unknownDevice: '未知设备',
     kick: '下线',

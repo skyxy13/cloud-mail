@@ -82,6 +82,35 @@ describe('totp + sessions', () => {
 		expect((await authService.totpStatus(c, userRow.userId)).enabled).toBe(false);
 	});
 
+	it('记录设备信息、登录时间与最近活动，并给老会话补设备', async () => {
+		const store = new Map();
+		const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+		const c = makeContext(store, {'user-agent': ua, 'cf-connecting-ip': '203.0.113.7'});
+
+		const email = 'device-user@example.com';
+		await userService.add(c, {email, type: 1, password: 'secret123'});
+		const result = await loginService.login(c, {email, password: 'secret123'});
+		expect(typeof result.token).toBe('string');
+
+		const userRow = await userService.selectByEmail(c, email);
+		const sessions = await authService.sessionList(c, userRow.userId);
+		expect(sessions.length).toBe(1);
+		expect(sessions[0].browser).toContain('Chrome');
+		expect(sessions[0].os).toContain('Windows');
+		expect(sessions[0].ip).toBe('203.0.113.7');
+		expect(sessions[0].loginTime).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+		expect(sessions[0].lastActive).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+		// 老会话：手动抹掉设备信息，sessionList 不再返回误导性的统一登录时间
+		const authInfo = await env.kv.get(KvConst.AUTH_INFO + userRow.userId, {type: 'json'});
+		const token = authInfo.tokens[0];
+		authInfo.sessions = {};
+		await env.kv.put(KvConst.AUTH_INFO + userRow.userId, JSON.stringify(authInfo));
+		const legacy = await authService.sessionList(c, userRow.userId);
+		expect(legacy[0].browser).toBe('');
+		expect(legacy[0].loginTime).toBe('');
+	});
+
 	it('lists sessions and kicks others', async () => {
 		const store = new Map();
 		const c = makeContext(store);

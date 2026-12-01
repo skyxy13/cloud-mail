@@ -27,11 +27,12 @@ const authService = {
 				device: meta.device || '',
 				browser: meta.browser || '',
 				os: meta.os || '',
-				ip: meta.ip || '',
-				loginTime: meta.time || authInfo.refreshTime || '',
+				ip: meta.ip && meta.ip !== 'Unknown' ? meta.ip : '',
+				loginTime: meta.time || '',
+				lastActive: meta.last || meta.time || '',
 				token
 			};
-		}).map(({ token, ...rest }) => ({ ...rest, token: token }));
+		});
 	},
 
 	async kickSession(c, userId, targetToken) {

@@ -101,12 +101,15 @@
         <div class="device-row" v-for="item in sessions" :key="item.tokenFingerprint">
           <div class="device-info">
             <div class="device-name">
-              {{ item.browser || item.device || $t('unknownDevice') }}
+              {{ deviceLabel(item) }}
               <el-tag v-if="item.current" size="small" type="success" class="device-current">{{ $t('currentDevice') }}</el-tag>
             </div>
             <div class="device-meta">
               <span v-if="item.ip">{{ item.ip }}</span>
-              <span v-if="item.loginTime">{{ item.loginTime }}</span>
+              <span v-if="item.loginTime">{{ $t('deviceLoginAt', {time: formatDeviceTime(item.loginTime)}) }}</span>
+              <span v-if="item.lastActive && item.lastActive !== item.loginTime">
+                {{ $t('deviceLastActive', {time: formatDeviceTime(item.lastActive)}) }}
+              </span>
             </div>
           </div>
           <el-button size="small" :disabled="item.current" @click="kickOne(item)">{{ $t('kick') }}</el-button>
@@ -244,6 +247,7 @@ import {
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
+import {tzDayjs} from "@/utils/day.js";
 import {useUiStore} from "@/store/ui.js";
 import ThemeSelector from "@/components/theme-selector/index.vue";
 
@@ -328,6 +332,21 @@ const disableForm = reactive({password: ''})
 // ===== 登录设备 =====
 const sessions = ref([])
 const sessionLoading = ref(false)
+
+// 设备名：浏览器 + 系统，缺信息时退回设备类型
+function deviceLabel(item) {
+  const parts = [item.browser, item.os].filter(Boolean)
+  if (parts.length > 0) return parts.join(' · ')
+  return item.device || t('unknownDevice')
+}
+
+// 服务端存的是 UTC ISO 字符串，这里按浏览器本地时区展示
+function formatDeviceTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return tzDayjs(value).format('YYYY-MM-DD HH:mm')
+}
 
 function loadTotpStatus() {
   totpStatus().then(data => {

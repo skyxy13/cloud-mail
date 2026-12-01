@@ -4,6 +4,7 @@ import jwtUtils from '../utils/jwt-utils';
 import KvConst from '../const/kv-const';
 import dayjs from 'dayjs';
 import userService from '../service/user-service';
+import reqUtils from '../utils/req-utils';
 import permService from '../service/perm-service';
 import { t } from '../i18n/i18n'
 import app from '../hono/hono';
@@ -143,6 +144,29 @@ app.use('*', async (c, next) => {
 
 	if (!authInfo.tokens.includes(token)) {
 		throw new BizError(t('authExpired'), 401);
+	}
+
+	// 老会话（「登录设备」上线前登录的 token）没有设备信息，这里补一次
+	try {
+		if (!authInfo.sessions) authInfo.sessions = {};
+		const meta = authInfo.sessions[token];
+		const nowIso = dayjs().toISOString();
+
+		// 只在缺设备信息时写 KV，避免每个请求都写
+		if (!meta || !meta.browser) {
+			const ua = reqUtils.getUserAgent(c);
+			authInfo.sessions[token] = {
+				ip: reqUtils.getIp(c),
+				device: ua.device || '',
+				browser: ua.browser || '',
+				os: ua.os || '',
+				time: (meta && meta.time) || authInfo.refreshTime || nowIso,
+				last: nowIso
+			};
+			await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+		}
+	} catch (e) {
+		console.warn('backfill session meta failed: ' + (e?.message || e));
 	}
 
 	const permIndex = requirePerms.findIndex(item => {
