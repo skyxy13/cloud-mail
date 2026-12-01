@@ -70,6 +70,35 @@ function normalizeWebhookSecrets(value) {
 	return secrets;
 }
 
+// 告警配置（JSON）：阈值 0 表示不检查该项
+function normalizeAlertConfig(value) {
+	let source = {};
+	if (typeof value === 'string') {
+		try {
+			source = JSON.parse(value) || {};
+		} catch (e) {
+			source = {};
+		}
+	} else if (value && typeof value === 'object') {
+		source = value;
+	}
+
+	const num = (key, fallback = 0) => {
+		const input = Number(source[key]);
+		return Number.isFinite(input) && input >= 0 ? Math.floor(input) : fallback;
+	};
+
+	return {
+		enabled: num('enabled'),
+		deliveredRateBelow: num('deliveredRateBelow'),
+		bounceRateAbove: num('bounceRateAbove'),
+		failedAbove: num('failedAbove'),
+		queueFailedAbove: num('queueFailedAbove'),
+		telegram: num('telegram'),
+		cooldownMinutes: num('cooldownMinutes', 60) || 60
+	};
+}
+
 const settingService = {
 
 	async refresh(c) {
@@ -246,6 +275,14 @@ const settingService = {
 
 		params.sendProviders = JSON.stringify(sendProviders);
 		params.sendWebhookSecrets = JSON.stringify(mergedWebhookSecrets);
+
+		// 告警配置：对象转 JSON；Webhook 地址规范化
+		if (params.alertConfig !== undefined) {
+			params.alertConfig = JSON.stringify(normalizeAlertConfig(params.alertConfig));
+		}
+		if (params.alertWebhook !== undefined) {
+			params.alertWebhook = String(params.alertWebhook || '').trim();
+		}
 
 		// 域名每日配额：提交的域名按数值合并，0 或空表示不限（删除该域名）
 		const mergedQuota = { ...settingData.domainDailyQuota };

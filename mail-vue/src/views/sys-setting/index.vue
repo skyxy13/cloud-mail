@@ -323,6 +323,70 @@
             </div>
           </div>
 
+          <div class="settings-card">
+            <div class="card-title">{{ $t('alertTitle') }}</div>
+            <div class="card-content">
+              <div class="setting-item">
+                <div><span>{{ $t('alertEnable') }}</span></div>
+                <div class="forward">
+                  <el-switch v-model="alertForm.enabled" :active-value="1" :inactive-value="0" @change="saveAlert"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertWebhook') }}</span></div>
+                <div class="alert-input">
+                  <el-input v-model="alertForm.webhook" size="small" :placeholder="$t('alertWebhookPlaceholder')"
+                            @blur="saveAlert"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertDeliveredRateLabel') }}</span></div>
+                <div class="alert-input">
+                  <el-input-number v-model="alertForm.deliveredRateBelow" :min="0" :max="100" size="small"
+                                   controls-position="right" @change="saveAlert"/>
+                  <span class="alert-unit">%</span>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertBounceRateLabel') }}</span></div>
+                <div class="alert-input">
+                  <el-input-number v-model="alertForm.bounceRateAbove" :min="0" :max="100" size="small"
+                                   controls-position="right" @change="saveAlert"/>
+                  <span class="alert-unit">%</span>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertFailedLabel') }}</span></div>
+                <div class="alert-input">
+                  <el-input-number v-model="alertForm.failedAbove" :min="0" :max="999999" size="small"
+                                   controls-position="right" @change="saveAlert"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertQueueLabel') }}</span></div>
+                <div class="alert-input">
+                  <el-input-number v-model="alertForm.queueFailedAbove" :min="0" :max="999999" size="small"
+                                   controls-position="right" @change="saveAlert"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertTelegram') }}</span></div>
+                <div class="forward">
+                  <el-switch v-model="alertForm.telegram" :active-value="1" :inactive-value="0" @change="saveAlert"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('alertCooldown') }}</span></div>
+                <div class="alert-input">
+                  <el-input-number v-model="alertForm.cooldownMinutes" :min="1" :max="1440" size="small"
+                                   controls-position="right" @change="saveAlert"/>
+                  <span class="alert-unit">{{ $t('minutesUnit') }}</span>
+                </div>
+              </div>
+              <div class="alert-tip">{{ $t('alertTip') }}</div>
+            </div>
+          </div>
+
           <!-- Object Storage Card -->
           <div class="settings-card">
             <div class="card-title">{{ $t('oss') }}</div>
@@ -1144,6 +1208,53 @@ const showProviderList = ref(false)
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
 const {settings: setting} = storeToRefs(settingStore);
+
+// 告警通知（Webhook / Telegram 阈值提醒）
+const alertForm = reactive({
+  enabled: 0,
+  webhook: '',
+  deliveredRateBelow: 0,
+  bounceRateAbove: 0,
+  failedAbove: 0,
+  queueFailedAbove: 0,
+  telegram: 0,
+  cooldownMinutes: 60
+})
+let alertSaving = false
+
+function loadAlertForm() {
+  const config = setting.value?.alertConfig || {}
+  alertForm.enabled = Number(config.enabled) || 0
+  alertForm.deliveredRateBelow = Number(config.deliveredRateBelow) || 0
+  alertForm.bounceRateAbove = Number(config.bounceRateAbove) || 0
+  alertForm.failedAbove = Number(config.failedAbove) || 0
+  alertForm.queueFailedAbove = Number(config.queueFailedAbove) || 0
+  alertForm.telegram = Number(config.telegram) || 0
+  alertForm.cooldownMinutes = Number(config.cooldownMinutes) || 60
+  alertForm.webhook = setting.value?.alertWebhook || ''
+}
+
+function saveAlert() {
+  if (alertSaving) return
+  alertSaving = true
+  settingSet({
+    alertWebhook: alertForm.webhook || '',
+    alertConfig: {
+      enabled: alertForm.enabled,
+      deliveredRateBelow: alertForm.deliveredRateBelow,
+      bounceRateAbove: alertForm.bounceRateAbove,
+      failedAbove: alertForm.failedAbove,
+      queueFailedAbove: alertForm.queueFailedAbove,
+      telegram: alertForm.telegram,
+      cooldownMinutes: alertForm.cooldownMinutes
+    }
+  }).then(() => {
+    ElMessage({message: t('saveSuccessMsg'), type: 'success', plain: true})
+    getSettings()
+  }).catch(() => {}).finally(() => {
+    alertSaving = false
+  })
+}
 const editTitle = ref('')
 const settingLoading = ref(false)
 const clearS3Loading = ref(false)
@@ -1292,6 +1403,7 @@ function getSettings() {
     resetEmailPrefix()
     resetBlackList()
     resetAiCodeFilter()
+    loadAlertForm()
     nextTick(() => {
       settingReady.value = true
     })
@@ -2463,6 +2575,24 @@ function editSetting(settingForm, refreshStatus = true) {
     border-radius: 4px;
     background: var(--el-fill-color-light);
   }
+}
+
+.alert-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.alert-unit {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.alert-tip {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
 }
 
 .forward {

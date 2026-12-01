@@ -11,6 +11,7 @@ import proxyService from './service/proxy-service';
 import scheduleService from './service/schedule-service';
 import attService from './service/att-service';
 import sendTaskService from './service/send-task-service';
+import alertService from './service/alert-service';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
 export default {
 	 async fetch(req, env, ctx) {
@@ -63,6 +64,13 @@ export default {
 		}
 
 		await scheduleService.runDue({ env })
+		// 监控指标超阈值时推告警（Webhook / Telegram，带冷却）
+		try {
+			await alertService.run({ env })
+		} catch (e) {
+			console.warn('alert cron failed: ' + (e?.message || e))
+		}
+
 		// 清理 24 小时前上传但没发出去的临时附件
 		await attService.cleanTemp({ env }, 24)
 		await verifyRecordService.clearRecord({ env })
