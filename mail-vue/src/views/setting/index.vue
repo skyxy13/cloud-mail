@@ -72,6 +72,74 @@
         </div>
       </div>
     </div>
+    <div class="security">
+      <div class="title">{{ $t('securityTitle') }}</div>
+
+      <div class="item setting-row">
+        <div>{{ $t('totpTitle') }}</div>
+        <div class="totp-cell">
+          <span class="totp-status" :class="{ on: totp.enabled }">
+            {{ totp.enabled ? $t('totpEnabled') : $t('totpDisabled') }}
+          </span>
+          <el-button v-if="!totp.enabled" size="small" type="primary" @click="startTotp">
+            {{ $t('totpEnableBtn') }}
+          </el-button>
+          <el-button v-else size="small" @click="disableTotpShow = true">{{ $t('totpDisableBtn') }}</el-button>
+        </div>
+      </div>
+      <div class="totp-desc">{{ $t('totpDesc') }}</div>
+
+      <div class="item setting-row">
+        <div>{{ $t('loginDevices') }}</div>
+        <div>
+          <el-button size="small" :loading="sessionLoading" @click="loadSessions">{{ $t('refresh') }}</el-button>
+          <el-button size="small" v-if="sessions.length > 1" @click="killOthers">{{ $t('kickOthers') }}</el-button>
+        </div>
+      </div>
+      <div class="device-list">
+        <div class="device-row" v-for="item in sessions" :key="item.tokenFingerprint">
+          <div class="device-info">
+            <div class="device-name">
+              {{ item.browser || item.device || $t('unknownDevice') }}
+              <el-tag v-if="item.current" size="small" type="success" class="device-current">{{ $t('currentDevice') }}</el-tag>
+            </div>
+            <div class="device-meta">
+              <span v-if="item.ip">{{ item.ip }}</span>
+              <span v-if="item.loginTime">{{ item.loginTime }}</span>
+            </div>
+          </div>
+          <el-button size="small" :disabled="item.current" @click="kickOne(item)">{{ $t('kick') }}</el-button>
+        </div>
+        <div class="device-empty" v-if="sessions.length === 0">{{ $t('noData') }}</div>
+      </div>
+    </div>
+
+    <el-dialog v-model="totpSetupShow" :title="$t('totpEnableBtn')" width="460px">
+      <div class="totp-setup">
+        <div class="totp-setup-desc">{{ $t('totpSetupDesc') }}</div>
+        <div class="totp-secret">
+          <span class="totp-secret-value">{{ totpForm.secret }}</span>
+          <el-button size="small" text @click="copySecret">{{ $t('copy') }}</el-button>
+        </div>
+        <div class="totp-otpauth">{{ totpForm.otpauth }}</div>
+        <el-input v-model="totpForm.code" maxlength="6" :placeholder="$t('totpCodePlaceholder')"
+                  @keyup.enter="enableTotp"/>
+      </div>
+      <template #footer>
+        <el-button @click="totpSetupShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="totpLoading" @click="enableTotp">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="disableTotpShow" :title="$t('totpDisableBtn')" width="380px">
+      <div class="totp-setup-desc">{{ $t('totpDisableDesc') }}</div>
+      <el-input v-model="disableForm.password" type="password" :placeholder="$t('totpOrPassword')" class="totp-disable-input"/>
+      <template #footer>
+        <el-button @click="disableTotpShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="danger" :loading="totpLoading" @click="disableTotp">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
     <div class="language">
       <div class="title">{{$t('language')}}</div>
       <div class="language-row setting-row">
@@ -128,6 +196,15 @@ import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
 import {accountSetName, accountStorage} from "@/request/account.js";
+import {
+  kickOthers as requestKickOthers,
+  kickSession,
+  sessionList,
+  totpDisable,
+  totpEnable as requestTotpEnable,
+  totpSetup,
+  totpStatus
+} from "@/request/auth.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
@@ -142,6 +219,96 @@ const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const storage = ref(null)
+
+// ===== 两步验证 =====
+const totp = reactive({enabled: false})
+const totpSetupShow = ref(false)
+const disableTotpShow = ref(false)
+const totpLoading = ref(false)
+const totpForm = reactive({secret: '', otpauth: '', code: ''})
+const disableForm = reactive({password: ''})
+
+// ===== 登录设备 =====
+const sessions = ref([])
+const sessionLoading = ref(false)
+
+function loadTotpStatus() {
+  totpStatus().then(data => {
+    totp.enabled = !!data?.enabled
+  }).catch(() => {})
+}
+
+function startTotp() {
+  totpLoading.value = true
+  totpSetup().then(data => {
+    totpForm.secret = data.secret
+    totpForm.otpauth = data.otpauth
+    totpForm.code = ''
+    totpSetupShow.value = true
+  }).catch(() => {}).finally(() => {
+    totpLoading.value = false
+  })
+}
+
+function enableTotp() {
+  if (!totpForm.code) return
+  totpLoading.value = true
+  requestTotpEnable(totpForm.secret, totpForm.code).then(() => {
+    ElMessage({message: t('totpEnabledMsg'), type: 'success', plain: true})
+    totpSetupShow.value = false
+    loadTotpStatus()
+  }).catch(() => {}).finally(() => {
+    totpLoading.value = false
+  })
+}
+
+function disableTotp() {
+  totpLoading.value = true
+  totpDisable({password: disableForm.password}).then(() => {
+    ElMessage({message: t('totpDisabledMsg'), type: 'success', plain: true})
+    disableTotpShow.value = false
+    disableForm.password = ''
+    loadTotpStatus()
+  }).catch(() => {}).finally(() => {
+    totpLoading.value = false
+  })
+}
+
+function copySecret() {
+  navigator.clipboard.writeText(totpForm.secret).then(() => {
+    ElMessage({message: t('copySuccess'), type: 'success', plain: true})
+  }).catch(() => {})
+}
+
+function loadSessions() {
+  sessionLoading.value = true
+  sessionList().then(list => {
+    sessions.value = list || []
+  }).catch(() => {}).finally(() => {
+    sessionLoading.value = false
+  })
+}
+
+function kickOne(item) {
+  ElMessageBox.confirm(t('kickConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => kickSession(item.token)).then(() => {
+    loadSessions()
+  }).catch(() => {})
+}
+
+function killOthers() {
+  ElMessageBox.confirm(t('kickOthersConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => requestKickOthers()).then(() => {
+    ElMessage({message: t('kickOthersSuccess'), type: 'success', plain: true})
+    loadSessions()
+  }).catch(() => {})
+}
 const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
 
@@ -356,6 +523,10 @@ function loadStorage() {
 }
 
 onMounted(loadStorage)
+onMounted(() => {
+  loadTotpStatus()
+  loadSessions()
+})
 watch(() => accountStore.currentAccountId, loadStorage)
 
 </script>
@@ -490,7 +661,99 @@ watch(() => accountStore.currentAccountId, loadStorage)
     gap: 20px;
   }
 
-  .oauth-bind {
+  .security {
+  .totp-desc {
+    padding: 0 0 10px 0;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+
+  .totp-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .totp-status {
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+
+    &.on {
+      color: var(--el-color-success);
+    }
+  }
+
+  .device-list {
+    padding-bottom: 6px;
+  }
+
+  .device-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+  }
+
+  .device-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .device-current {
+    height: 18px;
+  }
+
+  .device-meta {
+    display: flex;
+    gap: 10px;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+
+  .device-empty {
+    padding: 14px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.totp-setup-desc {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.totp-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.totp-secret-value {
+  font-family: monospace;
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.totp-otpauth {
+  margin-bottom: 10px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  word-break: break-all;
+}
+
+.totp-disable-input {
+  margin-top: 6px;
+}
+
+.oauth-bind {
     display: flex;
     flex-direction: column;
     gap: 15px;

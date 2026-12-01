@@ -20,6 +20,7 @@ import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
 import rateLimitService from './rate-limit-service';
+import totpUtils from '../utils/totp-utils';
 
 const loginService = {
 
@@ -272,6 +273,20 @@ const loginService = {
 			throw new BizError(t('IncorrectPwd'));
 		}
 
+		// 两步验证：密码通过后还要 TOTP 验证码
+		if (!noVerifyPwd && Number(userRow.totpEnabled) === 1) {
+			const totpCode = String(params.totpCode || '').replace(/\s+/g, '');
+
+			if (!totpCode) {
+				// 前端据此弹出验证码输入框
+				return { needTotp: true };
+			}
+
+			if (!await totpUtils.verify(userRow.totpSecret, totpCode)) {
+				throw new BizError(t('totpCodeInvalid'), 401);
+			}
+		}
+
 		const uuid = uuidv4();
 		const jwt = await JwtUtils.generateToken(c,{ userId: userRow.userId, token: uuid, gen: constant.AUTH_GEN });
 
@@ -297,17 +312,28 @@ const loginService = {
 
 		}
 
+		// 记录每个会话的来源信息，便于「登录设备」里识别与踢出
+		if (!authInfo.sessions) authInfo.sessions = {};
+		authInfo.sessions[uuid] = {
+			ip: this.clientIp(c),
+			device: userRow.device || '',
+			browser: userRow.browser || '',
+			os: userRow.os || '',
+			time: dayjs().toISOString()
+		};
+
 		await userService.updateUserInfo(c, userRow.userId);
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userRow.userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
-		return jwt;
+		return { token: jwt };
 	},
 
 	async logout(c, userId) {
 		const token = await userContext.getToken(c);
 		const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
 		const index = authInfo.tokens.findIndex(item => item === token);
-		authInfo.tokens.splice(index, 1);
+		if (index > -1) authInfo.tokens.splice(index, 1);
+		if (authInfo.sessions) delete authInfo.sessions[token];
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 	}
 

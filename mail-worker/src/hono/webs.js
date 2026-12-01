@@ -27,4 +27,5 @@ import '../api/domain-api'
 import '../api/audit-api'
 import '../api/att-api'
 import '../api/label-api'
+import '../api/auth-api'
 export default app;

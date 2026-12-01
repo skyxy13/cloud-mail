@@ -19,7 +19,7 @@ const oauthService = {
 	 */
 	async bindUser(c, params) {
 
-		const { email, oauthUserId, code, password, token } = params;
+		const { email, oauthUserId, code, password, token, totpCode } = params;
 
 		const oauthRow = await this.getById(c, oauthUserId);
 
@@ -48,11 +48,16 @@ const oauthService = {
 			}
 
 			// 复用登录校验：密码、封禁/注销、人机验证（站点开启时）一并处理
-			const jwtToken = await loginService.login(c, { email, password, token });
+			const loginResult = await loginService.login(c, { email, password, token, totpCode });
+
+			if (loginResult?.needTotp) {
+				// 账号开启了两步验证，把状态透给前端补验证码
+				return { needTotp: true };
+			}
 
 			await this.updateBindUser(c, oauthUserId, existUser.userId);
 
-			return { userInfo: await this.getById(c, oauthUserId), token: jwtToken };
+			return { userInfo: await this.getById(c, oauthUserId), token: loginResult.token };
 		}
 
 		if (mode !== 'register') {
@@ -71,9 +76,9 @@ const oauthService = {
 
 		await this.updateBindUser(c, oauthUserId, newUser.userId);
 
-		const jwtToken = await loginService.login(c, { email, password: null }, true);
+		const loginResult = await loginService.login(c, { email, password: null }, true);
 
-		return { userInfo: await this.getById(c, oauthUserId), token: jwtToken, regVerifyOpen: regResult?.regVerifyOpen }
+		return { userInfo: await this.getById(c, oauthUserId), token: loginResult.token, regVerifyOpen: regResult?.regVerifyOpen }
 	},
 
 	// 个人设置：查询当前账号已绑定的第三方登录
@@ -303,8 +308,8 @@ const oauthService = {
 			return { userInfo: oauthRow, token: null };
 		}
 
-		const JwtToken = await loginService.login(c, { email: userRow.email, password: null }, true);
-		return { userInfo: oauthRow, token: JwtToken };
+		const loginResult = await loginService.login(c, { email: userRow.email, password: null }, true);
+		return { userInfo: oauthRow, token: loginResult.token };
 	},
 
 	async saveUser(c, userInfo) {

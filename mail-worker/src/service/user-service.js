@@ -325,6 +325,13 @@ const userService = {
 		await auditService.log(c, 'user:set-type', String(userId), { type, roleName: roleRow.name });
 	},
 
+	async setTotp(c, userId, secret, enabled) {
+		await orm(c).update(user).set({
+			totpSecret: secret || '',
+			totpEnabled: enabled ? 1 : 0
+		}).where(eq(user.userId, userId)).run();
+	},
+
 	async incrUserSendCount(c, quantity, userId) {
 		await orm(c).update(user).set({
 			sendCount: sql`${user.sendCount}

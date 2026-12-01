@@ -44,6 +44,9 @@
           </el-input>
           <el-input v-model="form.password" :placeholder="$t('password')" type="password" autocomplete="off" @keyup.enter="submit">
           </el-input>
+          <el-input v-if="needTotp" v-model="form.totpCode" :placeholder="$t('totpCodePlaceholder')" maxlength="6"
+                    autocomplete="one-time-code" @keyup.enter="submit">
+          </el-input>
           <div id="login-turnstile">
             <div v-if="show === 'login' && verifyShow" class="auth-turnstile">
               <div ref="loginTurnstileContainer" :key="turnstileContainerKey"></div>
@@ -209,6 +212,8 @@ const uiStore = useUiStore();
 const settingStore = useSettingStore();
 const route = useRoute();
 const loginLoading = ref(false)
+// 账号开启两步验证时，密码通过后还需要补一次验证码
+const needTotp = ref(false)
 const bindLoading = ref(false)
 const oauthLoading = ref(false);
 const showBindForm = ref(false);
@@ -237,6 +242,7 @@ const bindMode = ref('existing')
 const bindForm = reactive({
   email: '',
   password: '',
+  totpCode: '',
   confirmPassword: '',
   oauthUserId: '',
   code: ''
@@ -644,7 +650,17 @@ const submit = () => {
 
   const token = verifyToken
   loginLoading.value = true
-  login(email, form.password, token).then(data => saveToken(data.token)).catch(res => {
+  login(email, form.password, token, form.totpCode).then(data => {
+    // 账号开启了两步验证：弹出验证码输入，密码不用再输
+    if (data?.needTotp) {
+      needTotp.value = true
+      ElMessage({message: t('totpCodeRequired'), type: 'warning', plain: true})
+      return
+    }
+    if (form.totpCode) form.totpCode = ''
+    needTotp.value = false
+    saveToken(data.token)
+  }).catch(res => {
     if (res.code === 400) settingStore.settings.loginVerifyOpen = true
     if (show.value === 'login' && (token || res.code === 400)) showTurnstile()
   }).finally(() => {
