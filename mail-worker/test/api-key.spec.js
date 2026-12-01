@@ -72,6 +72,15 @@ describe('api keys', () => {
 		await apiKeyService.set(c, {keyId: key.keyId, enabled: 1}, userRow.userId);
 	});
 
+	it('对外发信会写审计日志（apikey:send）', async () => {
+		const {default: auditService} = await import('../src/service/audit-service');
+		await auditService.log(c, 'apikey:send', 'sender@example.com', {keyId: key.keyId, to: 1}, {userId: userRow.userId, email: 'sender@example.com'});
+		const rows = await auditService.list(c, {size: 5, action: 'apikey:'});
+		expect(rows.length).toBeGreaterThanOrEqual(1);
+		expect(rows[0].action).toBe('apikey:send');
+		expect(rows[0].userId).toBe(userRow.userId);
+	});
+
 	it('sends mail through the public API path', async () => {
 		globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({id: 'resend-key-1'}), {
 			status: 200, headers: {'content-type': 'application/json'}

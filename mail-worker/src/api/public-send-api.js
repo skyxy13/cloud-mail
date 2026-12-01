@@ -6,11 +6,17 @@ import accountService from '../service/account-service';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
 import emailUtils from '../utils/email-utils';
+import rateLimitService from '../service/rate-limit-service';
+import auditService from '../service/audit-service';
 
 // POST /public/send —— 用 API Key 发信（Header: X-API-Key: cm_xxx）
 app.post('/public/send', async (c) => {
 	const secret = c.req.header('x-api-key') || (c.req.header('authorization') || '').replace(/^Bearer\s+/i, '');
 	const {row, usedToday, today} = await apiKeyService.verify(c, secret);
+
+	// 对外接口另外做一层每分钟限流（每日额度之外），避免单个 Key 短时间内刷爆服务商
+	const perMinute = rateLimitService.limit(c, 'api_key_rate_limit', 60);
+	await rateLimitService.checkSliding(c, 'apikey-send', String(row.keyId), perMinute, 60);
 
 	const params = await c.req.json();
 	const from = String(params.from || '').trim().toLowerCase();
@@ -46,6 +52,14 @@ app.post('/public/send', async (c) => {
 	}, row.userId);
 
 	await apiKeyService.touch(c, row, today, usedToday);
+
+	// 外部调用留痕（谁用哪个 Key、发给谁、多少封）
+	await auditService.log(c, 'apikey:send', from, {
+		keyId: row.keyId,
+		keyName: row.name,
+		to: to.length,
+		subject: String(params.subject || '').slice(0, 100)
+	}, {userId: row.userId, email: from});
 
 	const list = Array.isArray(sent) ? sent : (sent?.emails || []);
 	return c.json(result.ok({
