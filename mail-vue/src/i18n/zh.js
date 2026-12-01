@@ -3,6 +3,7 @@ const zh = {
     compose: '撰写邮件',
     domainStat: '域名统计',
     accountStorageLimit: '账户容量限制',
+    attachUploadFail: '附件上传失败',
     auditLog: '审计日志',
     auditActionFilter: '按操作筛选，如 role:',
     auditTime: '时间',

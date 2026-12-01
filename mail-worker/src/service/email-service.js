@@ -548,6 +548,33 @@ const emailService = {
 		return updated || emailRow;
 	},
 
+	// 把直传的临时附件读回成 base64（只允许读自己上传的目录）
+	async loadAttachmentKeys(c, userId, keys) {
+		const list = [];
+
+		for (const item of keys) {
+			const key = String(item?.key || '');
+			if (!key.startsWith('attachments/tmp/' + userId + '/')) {
+				throw new BizError(t('invalidAttachment'));
+			}
+
+			const obj = await r2Service.getObj(c, key);
+			if (!obj) continue;
+
+			const bytes = new Uint8Array(await obj.arrayBuffer());
+			if (bytes.length === 0) continue;
+
+			list.push({
+				filename: item.filename || key.split('/').pop(),
+				content: this.bytesToBase64(bytes),
+				size: bytes.length,
+				contentType: item.contentType || obj.httpMetadata?.contentType || 'application/octet-stream'
+			});
+		}
+
+		return list;
+	},
+
 	// 分块转 base64，避免大附件把调用栈打爆
 	bytesToBase64(bytes) {
 		let binary = '';
@@ -584,7 +611,8 @@ const emailService = {
 			content, //邮件内容
 			subject, //邮件标题
 			replyTo, //独立回复地址（Reply-To）
-			attachments = [] //附件
+			attachments = [], //附件（base64，兼容旧前端）
+			attachmentKeys = [] //直传的附件 key（新前端）
 		} = params;
 
 		replyTo = this.normalizeReplyTo(replyTo);
@@ -598,6 +626,11 @@ const emailService = {
 
 		const setting = await settingService.query(c);
 		const { sendProviders, r2Domain, send, domainList } = setting;
+
+		// 直传附件：按 key 从存储读回，转成和 base64 一致的内部结构
+		if (Array.isArray(attachmentKeys) && attachmentKeys.length > 0) {
+			attachments = [...await this.loadAttachmentKeys(c, userId, attachmentKeys), ...attachments];
+		}
 
 		// 引用正文里的 /proxy?url= 还原成原始外链再发。
 		content = proxyService.restoreHtml(content);

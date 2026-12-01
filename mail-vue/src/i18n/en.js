@@ -3,6 +3,7 @@ const en = {
     compose: 'Compose',
     domainStat: 'Domain Overview',
     accountStorageLimit: 'Account storage limit',
+    attachUploadFail: 'Failed to upload attachment',
     auditLog: 'Audit log',
     auditActionFilter: 'Filter by action, e.g. role:',
     auditTime: 'Time',

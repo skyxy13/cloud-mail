@@ -5,6 +5,8 @@ import r2Service from './r2-service';
 import constant from '../const/constant';
 import fileUtils from '../utils/file-utils';
 import { attConst } from '../const/entity-const';
+import BizError from '../error/biz-error';
+import { t } from '../i18n/i18n';
 import { parseHTML } from 'linkedom';
 import { v4 as uuidv4 } from 'uuid';
 import domainUtils from '../utils/domain-uitls';
@@ -12,7 +14,80 @@ import settingService from "./setting-service";
 import proxyService from './proxy-service';
 import { ATT_CACHE_CONTROL, isDangerousAttType, isSafeInlineAtt } from '../utils/att-headers';
 
+// 直传附件的大小上限（单文件），避免 Worker 内存爆掉
+const TEMP_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+const TEMP_UPLOAD_PREFIX = 'attachments/tmp/';
+
 const attService = {
+
+	// 前端直传附件：二进制 body 存进 R2，返回可复用的 key（发信时再按 key 读取）
+	async uploadTemp(c, meta, userId) {
+		if (!userId) {
+			throw new BizError(t('authExpired'), 401);
+		}
+
+		const buffer = await c.req.arrayBuffer();
+		const bytes = new Uint8Array(buffer);
+
+		if (bytes.length === 0) {
+			throw new BizError(t('emptyFile'));
+		}
+
+		if (bytes.length > TEMP_UPLOAD_MAX_BYTES) {
+			throw new BizError(t('attTooLarge', { size: '25MB' }));
+		}
+
+		// 前端把文件名 URL-encode 过（header 只能 ASCII）
+		let rawName = String(meta.filename || 'attachment');
+		try {
+			rawName = decodeURIComponent(rawName);
+		} catch (e) {
+			// 保持原样
+		}
+		const filename = rawName.replace(/[\\/:*?"<>|]/g, '_').slice(0, 200) || 'attachment';
+
+		const key = TEMP_UPLOAD_PREFIX + userId + '/' + Date.now() + '-' + uuidv4().replace(/-/g, '')
+			+ fileUtils.getExtFileName(filename);
+
+		await r2Service.putObj(c, key, bytes, {
+			contentType: meta.contentType || 'application/octet-stream',
+			contentDisposition: `attachment;filename=${filename}`
+		});
+
+		return {
+			key,
+			filename,
+			size: bytes.length,
+			contentType: meta.contentType || 'application/octet-stream'
+		};
+	},
+
+	// 清理没人用的临时上传（保留 24 小时）
+	async cleanTemp(c, keepHours = 24) {
+		try {
+			const storageType = await r2Service.storageType(c);
+			if (storageType !== 'R2' || !c.env.r2) return 0;
+
+			const deadline = Date.now() - keepHours * 60 * 60 * 1000;
+			let cursor;
+			let removed = 0;
+
+			do {
+				const page = await c.env.r2.list({ prefix: TEMP_UPLOAD_PREFIX, cursor, limit: 200 });
+				const stale = (page.objects || []).filter(item => new Date(item.uploaded).getTime() < deadline).map(item => item.key);
+				if (stale.length > 0) {
+					await c.env.r2.delete(stale);
+					removed += stale.length;
+				}
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor);
+
+			return removed;
+		} catch (e) {
+			console.warn('clean temp attachments failed: ' + (e?.message || e));
+			return 0;
+		}
+	},
 
 	async addAtt(c, attachments) {
 

@@ -197,7 +197,8 @@ import {draftSave} from "@/request/draft.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
-import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
+import {formatBytes} from "@/utils/file-utils.js";
+import {attUpload} from "@/request/att.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
 import {toOssDomain} from "@/utils/convert.js";
@@ -543,14 +544,22 @@ function chooseFile() {
     const fileList = e.target.files;
 
     for (const file of fileList) {
-
-      const size = file.size
-      const filename = file.name
-      const contentType = file.type
-
-      const content = await fileToBase64(file)
-      form.attachments.push({content, filename, size, contentType})
-
+      try {
+        // 直传：文件二进制进 R2，之后发信只带 key，避免大附件把 JSON 撑爆
+        const data = await attUpload(file)
+        form.attachments.push({
+          key: data.key,
+          filename: data.filename || file.name,
+          size: data.size || file.size,
+          contentType: data.contentType || file.type
+        })
+      } catch (err) {
+        ElMessage({
+          message: err?.message || t('attachUploadFail'),
+          type: 'error',
+          plain: true
+        })
+      }
     }
 
   }
@@ -642,7 +651,19 @@ async function sendEmail() {
 
   show.value = false
 
-  emailSend(form, (e) => {
+  // 直传的附件只传 key；老格式（带 content）继续按 base64 传，保持兼容
+  const attachmentKeys = []
+  const inlineAttachments = []
+  form.attachments.forEach(item => {
+    if (item.key) {
+      attachmentKeys.push({key: item.key, filename: item.filename, contentType: item.contentType, size: item.size})
+    } else if (item.content) {
+      inlineAttachments.push(item)
+    }
+  })
+  const payload = {...toRaw(form), attachments: inlineAttachments, attachmentKeys}
+
+  emailSend(payload, (e) => {
     percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(result => {
     const emailList = Array.isArray(result) ? result : result.emails

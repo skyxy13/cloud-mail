@@ -9,6 +9,7 @@ import analysisService from './service/analysis-service';
 import { handleWsUpgrade } from './websocket/connect';
 import proxyService from './service/proxy-service';
 import scheduleService from './service/schedule-service';
+import attService from './service/att-service';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
 export default {
 	 async fetch(req, env, ctx) {
@@ -54,6 +55,8 @@ export default {
 		}
 
 		await scheduleService.runDue({ env })
+		// 清理 24 小时前上传但没发出去的临时附件
+		await attService.cleanTemp({ env }, 24)
 		await verifyRecordService.clearRecord({ env })
 		await userService.resetDaySendCount({ env })
 		await emailService.completeReceiveAll({ env })
