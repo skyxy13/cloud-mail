@@ -44,6 +44,30 @@ describe('mail tools', () => {
 		expect((await mailToolsService.templateList(c, userA.userId)).length).toBe(0);
 	});
 
+	it('CSV 导入保留分组与备注，表头不计入 skipped', async () => {
+		const c = makeContext();
+		const csv = [
+			'name,email,group,remark',
+			'分组甲,grouptest-1@example.net,同事,老客户',
+			'分组乙,grouptest-2@example.org,客户,'
+		].join('\n');
+
+		const result = await mailToolsService.contactImport(c, {content: csv}, userA.userId);
+		expect(result.added).toBe(2);
+		expect(result.skipped).toBe(0);
+
+		const list = await mailToolsService.contactList(c, userA.userId, {size: 50});
+		const zhang = list.find(item => item.email === 'grouptest-1@example.net');
+		expect(zhang.groupName).toBe('同事');
+		expect(zhang.remark).toBe('老客户');
+		expect(zhang.name).toBe('分组甲');
+
+		// 导出后分组仍在（导入导出可往返）
+		const csvOut = await mailToolsService.contactExport(c, userA.userId);
+		expect(csvOut).toContain('同事');
+		expect(csvOut).toContain('grouptest-1@example.net');
+	});
+
 	it('picks signature by domain then default', async () => {
 		const def = await mailToolsService.signatureAdd(c, {name: '默认', content: '<p>D</p>', isDefault: 1}, userA.userId);
 		const byDomain = await mailToolsService.signatureAdd(c, {name: '域名专用', content: '<p>X</p>', domain: 'skyxy.ink'}, userA.userId);

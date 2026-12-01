@@ -155,7 +155,7 @@ const mailToolsService = {
 			userId,
 			name: name.slice(0, 50),
 			email,
-			groupName: String(params.groupName || '').trim().slice(0, 30),
+			groupName: String(params.groupName ?? params.group ?? '').trim().slice(0, 30),
 			remark: String(params.remark || '').slice(0, 200)
 		}).returning().get();
 	},
@@ -198,24 +198,43 @@ const mailToolsService = {
 		let added = 0;
 		let skipped = 0;
 
+		let first = true;
 		for (const line of lines) {
 			const parts = line.split(/[,;\t]/).map(item => item.trim());
-			const email = parts.find(item => item.includes('@')) || '';
-			if (!email.includes('@')) {
+
+			// 跳过表头（name,email,group,remark）而不是算作失败行
+			if (first && /name/i.test(parts[0] || '') && /mail/i.test(parts[1] || '')) {
+				first = false;
+				continue;
+			}
+			first = false;
+
+			const emailIndex = parts.findIndex(item => item.includes('@'));
+			if (emailIndex < 0) {
 				skipped++;
 				continue;
 			}
 
-			const name = parts.find(item => item && !item.includes('@')) || '';
+			const email = parts[emailIndex].toLowerCase();
+			// 其余列按顺序对应 姓名 / 分组 / 备注（与导出的 name,email,group,remark 对齐）
+			const rest = parts.filter((item, index) => index !== emailIndex && item !== '');
+			const name = rest[0] || '';
+			const groupName = rest[1] || '';
+			const remark = rest[2] || '';
+
 			const exist = await orm(c).select().from(contact)
-				.where(and(eq(contact.userId, userId), eq(contact.email, email.toLowerCase()))).get();
+				.where(and(eq(contact.userId, userId), eq(contact.email, email))).get();
 			if (exist) {
 				skipped++;
 				continue;
 			}
 
 			await orm(c).insert(contact).values({
-				userId, name: name.slice(0, 50), email: email.toLowerCase(), groupName: '', remark: ''
+				userId,
+				name: name.slice(0, 50),
+				email,
+				groupName: groupName.slice(0, 30),
+				remark: remark.slice(0, 200)
 			}).run();
 			added++;
 		}
