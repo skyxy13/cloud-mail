@@ -120,9 +120,9 @@ const routers = {
             name: 'analysis',
             menu: true
         }
-    }],
-    'analysis:query': [{
-        path: '/dashboard',
+    }, {
+        // 监控看板：同一个权限，独立路径，避免与「分析页」的 /dashboard 冲突
+        path: '/delivery-dashboard',
         name: 'dashboard',
         component: () => import('@/views/dashboard/index.vue'),
         meta: {
