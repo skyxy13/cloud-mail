@@ -56,7 +56,9 @@ export default {
 		// 这样升级不再依赖「管理员登录一次」或手工访问 /init
 		try {
 			const cachedSetting = await env.kv.get(KvConst.SETTING, { type: 'json' });
-			if (!cachedSetting || cachedSetting.dbVersion !== constant.DB_VERSION) {
+			// 只在「已经初始化过、但结构落后」时自动补迁移；
+			// 全新安装仍然走 /init（需要显式设置管理员与初始配置）
+			if (cachedSetting && cachedSetting.dbVersion !== constant.DB_VERSION) {
 				const cronContext = {
 					env,
 					req: { param: () => env.jwt_secret, header: () => undefined, text: async () => '' },

@@ -40,6 +40,25 @@ describe('cron auto migrate', () => {
 		expect((tables.results || []).length).toBe(4);
 	});
 
+	it('未初始化（KV 无 setting）时不会自动建库，避免空密码管理员', async () => {
+		const kvKey = KvConst.SETTING;
+		const backup = await env.kv.get(kvKey, { type: 'json' });
+		await env.kv.delete(kvKey);
+
+		try {
+			// 未初始化时其它 cron 任务本来就会报错（依赖 setting），这里只关心「不会自动建库」
+			await worker.scheduled({ cron: '0 * * * *' }, env, { waitUntil() {} });
+		} catch (e) {
+			// 忽略
+		}
+
+		const after = await env.kv.get(kvKey, { type: 'json' });
+		expect(after).toBeNull();
+
+		// 恢复现场，避免影响后续用例
+		if (backup) await env.kv.put(kvKey, JSON.stringify(backup));
+	});
+
 	it('版本一致时定时任务不会重复迁移', async () => {
 		const before = await env.kv.get(KvConst.SETTING, { type: 'json' });
 		await worker.scheduled({ cron: '0 * * * *' }, env, { waitUntil() {} });
