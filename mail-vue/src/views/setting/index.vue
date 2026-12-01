@@ -229,8 +229,10 @@
             placeholder="Select"
             @change="changeLang"
         >
-          <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
+          <el-option label="中文（简体）" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
+          <el-option label="中文（繁體）" value="zh-TW" @pointerdown.prevent.stop="changeLang('zh-TW')"/>
           <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
+          <el-option label="日本語" value="ja" @pointerdown.prevent.stop="changeLang('ja')"/>
         </el-select>
       </div>
     </div>

@@ -32,4 +32,6 @@ import '../api/dashboard-api'
 import '../api/push-api'
 import '../api/mail-tools-api'
 import '../api/rule-api'
+import '../api/api-key-api'
+import '../api/public-send-api'
 export default app;

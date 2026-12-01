@@ -38,6 +38,23 @@ export function signatureDelete(signatureId) {
     return http.delete('/signature/delete?signatureId=' + signatureId)
 }
 
+// API 密钥
+export function apiKeyList() {
+    return http.get('/apikey/list')
+}
+
+export function apiKeyCreate(data) {
+    return http.post('/apikey/create', data)
+}
+
+export function apiKeySet(data) {
+    return http.put('/apikey/set', data)
+}
+
+export function apiKeyDelete(keyId) {
+    return http.delete('/apikey/delete?keyId=' + keyId)
+}
+
 // 收信规则
 export function ruleList() {
     return http.get('/rule/list')

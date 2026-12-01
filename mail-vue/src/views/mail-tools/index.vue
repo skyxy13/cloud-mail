@@ -102,6 +102,41 @@
           <div class="tools-empty" v-if="!loading && !rules.length">{{ $t('noData') }}</div>
         </el-tab-pane>
 
+        <!-- API 密钥 -->
+        <el-tab-pane :label="$t('apiKeys')" name="apikey">
+          <div class="tools-actions">
+            <el-button size="small" type="primary" @click="openApiKey">{{ $t('createKey') }}</el-button>
+            <el-button size="small" :loading="loading" @click="loadApiKeys">{{ $t('refresh') }}</el-button>
+          </div>
+          <div class="tools-hint">
+            {{ $t('apiKeyHint') }}
+            <code>POST /api/public/send</code> · Header <code>X-API-Key: cm_xxx</code>
+          </div>
+          <el-table :data="apiKeys" size="small" v-loading="loading">
+            <el-table-column prop="name" :label="$t('keyName')" width="160"/>
+            <el-table-column prop="keyPrefix" :label="$t('keyPrefix')" width="140"/>
+            <el-table-column :label="$t('keyDomain')" width="140">
+              <template #default="{ row }">{{ row.domain ? '@' + row.domain : $t('all') }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('keyDailyLimit')" width="140">
+              <template #default="{ row }">
+                {{ row.dailyLimit > 0 ? row.usedToday + ' / ' + row.dailyLimit : $t('unlimited') }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('enabled')" width="90">
+              <template #default="{ row }">
+                <el-switch :model-value="Number(row.enabled) === 1" size="small" @change="toggleApiKey(row)"/>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('action')" width="100">
+              <template #default="{ row }">
+                <el-button size="small" text type="danger" @click="removeApiKey(row)">{{ $t('delete') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="tools-empty" v-if="!loading && !apiKeys.length">{{ $t('noData') }}</div>
+        </el-tab-pane>
+
         <!-- 发送队列 -->
         <el-tab-pane :label="$t('sendQueue')" name="queue">
           <div class="tools-actions">
@@ -171,6 +206,27 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="apiKeyShow" :title="$t('createKey')" width="460px">
+      <el-input v-model="apiKeyForm.name" :placeholder="$t('keyName')" class="tools-field"/>
+      <el-input v-model="apiKeyForm.domain" :placeholder="$t('keyDomainPlaceholder')" class="tools-field"/>
+      <el-input-number v-model="apiKeyForm.dailyLimit" :min="0" :max="1000000" class="tools-field"
+                       controls-position="right"/>
+      <span class="tools-hint">{{ $t('keyDailyLimitHint') }}</span>
+      <template #footer>
+        <el-button @click="apiKeyShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="createApiKey">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="apiKeyResultShow" :title="$t('keyCreatedTitle')" width="520px">
+      <div class="tools-hint">{{ $t('keyCreatedHint') }}</div>
+      <el-input :model-value="apiKeyResult" readonly class="tools-field"/>
+      <template #footer>
+        <el-button @click="copyApiKey">{{ $t('copy') }}</el-button>
+        <el-button type="primary" @click="apiKeyResultShow = false">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="ruleShow" :title="ruleForm.ruleId ? $t('change') : $t('add')" width="520px">
       <el-input v-model="ruleForm.name" :placeholder="$t('ruleName')" class="tools-field"/>
       <div class="rule-section">{{ $t('ruleConditions') }}</div>
@@ -207,6 +263,7 @@
   import {onMounted, reactive, ref, watch} from 'vue'
   import {
     contactAdd, contactDelete, contactExport, contactImport, contactList, contactSet,
+    apiKeyCreate, apiKeyDelete, apiKeyList, apiKeySet,
     ruleAdd, ruleDelete, ruleList, ruleSet,
     signatureAdd, signatureDelete, signatureList, signatureSet,
     taskDelete, taskList, taskRetry,
@@ -222,6 +279,11 @@
 
   const templates = ref([])
   const rules = ref([])
+  const apiKeys = ref([])
+  const apiKeyShow = ref(false)
+  const apiKeyResultShow = ref(false)
+  const apiKeyResult = ref('')
+  const apiKeyForm = reactive({name: '', domain: '', dailyLimit: 0})
   const tasks = ref([])
   const labels = ref([])
   const ruleShow = ref(false)
@@ -453,6 +515,51 @@
     }).then(() => ruleDelete(row.ruleId)).then(loadRules).catch(() => {})
   }
 
+  // ===== API 密钥 =====
+  function loadApiKeys() {
+    loading.value = true
+    apiKeyList().then(list => {
+      apiKeys.value = list || []
+    }).catch(() => {}).finally(() => {
+      loading.value = false
+    })
+  }
+
+  function openApiKey() {
+    apiKeyForm.name = ''
+    apiKeyForm.domain = ''
+    apiKeyForm.dailyLimit = 0
+    apiKeyShow.value = true
+  }
+
+  function createApiKey() {
+    saving.value = true
+    apiKeyCreate({...apiKeyForm}).then(data => {
+      apiKeyShow.value = false
+      apiKeyResult.value = data?.key || ''
+      apiKeyResultShow.value = true
+      loadApiKeys()
+    }).catch(() => {}).finally(() => {
+      saving.value = false
+    })
+  }
+
+  function copyApiKey() {
+    navigator.clipboard.writeText(apiKeyResult.value).then(() => {
+      ElMessage({message: t('copySuccess'), type: 'success', plain: true})
+    }).catch(() => {})
+  }
+
+  function toggleApiKey(row) {
+    apiKeySet({keyId: row.keyId, enabled: Number(row.enabled) === 1 ? 0 : 1}).then(loadApiKeys).catch(() => {})
+  }
+
+  function removeApiKey(row) {
+    ElMessageBox.confirm(t('delConfirm', {msg: row.name}), {
+      confirmButtonText: t('confirm'), cancelButtonText: t('cancel'), type: 'warning'
+    }).then(() => apiKeyDelete(row.keyId)).then(loadApiKeys).catch(() => {})
+  }
+
   // ===== 发送队列 =====
   function loadTasks() {
     loading.value = true
@@ -483,6 +590,7 @@
     if (value === 'contact') loadContacts()
     if (value === 'rule') loadRules()
     if (value === 'queue') loadTasks()
+    if (value === 'apikey') loadApiKeys()
   })
 
   onMounted(loadTemplates)

@@ -721,7 +721,11 @@ const emailService = {
 		bccEmail = bccEmail.filter(address => !takenAddress.has(address.toLowerCase()));
 
 		const setting = await settingService.query(c);
-		const { sendProviders, r2Domain, send, domainList } = setting;
+		const { sendProviders, r2Domain, send } = setting;
+		// refresh() 写进上下文的副本里没有 domainList，这里兜底
+		const domainList = Array.isArray(setting.domainList) && setting.domainList.length > 0
+			? setting.domainList
+			: (c.env.domain || []).map(item => '@' + item);
 
 		// 直传附件：按 key 从存储读回，转成和 base64 一致的内部结构
 		if (Array.isArray(attachmentKeys) && attachmentKeys.length > 0) {
@@ -790,8 +794,13 @@ const emailService = {
 			throw new BizError(t('senderAccountNotExist'));
 		}
 
+		// 管理员可以代任意邮箱发信：记录归属该邮箱所有者，方便在其「已发送」里看到
+		const isAdmin = c.env.admin === userRow.email;
 		if (accountRow.userId !== userId) {
-			throw new BizError(t('sendEmailNotCurUser'));
+			if (!isAdmin) {
+				throw new BizError(t('sendEmailNotCurUser'));
+			}
+			userId = accountRow.userId;
 		}
 
 		if (c.env.admin !== userRow.email) {

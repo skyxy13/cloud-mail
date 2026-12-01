@@ -11,6 +11,8 @@ import app from '../hono/hono';
 
 const exclude = [
 	'/login',
+	// 对外发信 API 用 X-API-Key 校验，不走登录态
+	'/public/send',
 	'/register',
 	'/oss',
 	'/setting/websiteConfig',
