@@ -2,6 +2,7 @@ import app from '../hono/hono';
 import result from '../model/result';
 import { dbInit } from '../init/init';
 import emailFtsService from '../service/email-fts-service';
+import userContext from '../security/user-context';
 import constant from '../const/constant';
 import KvConst from '../const/kv-const';
 
@@ -22,6 +23,30 @@ app.get('/init/status', async (c) => {
 		dbVersion,
 		requiredVersion: constant.DB_VERSION,
 		needUpgrade: !setting || dbVersion !== constant.DB_VERSION
+	}));
+});
+
+// 管理员用登录态触发数据库升级（不用记 JWT_SECRET）
+// 注意：这条不在 /init 前缀下，走正常鉴权中间件，再由这里校验是否 ADMIN
+app.post('/admin/db-upgrade', async (c) => {
+	const user = userContext.getUser(c);
+	if (!user || user.email !== c.env.admin) {
+		return c.json(result.err('仅管理员可执行'));
+	}
+
+	await dbInit.init(c);
+
+	try {
+		await emailFtsService.rebuild(c, 2000);
+	} catch (e) {
+		console.warn('fts rebuild after upgrade failed: ' + (e?.message || e));
+	}
+
+	const setting = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
+	return c.json(result.ok({
+		dbVersion: setting?.dbVersion || '',
+		requiredVersion: constant.DB_VERSION,
+		needUpgrade: !setting || setting.dbVersion !== constant.DB_VERSION
 	}));
 });
 
