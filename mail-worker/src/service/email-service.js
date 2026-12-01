@@ -921,13 +921,19 @@ const emailService = {
 		let sendError = '';
 
 		// 渠道每完成一组发送并保存记录后返回结果，后续发送失败仍保留已完成部分。
-		for await (const delivery of deliveries) {
-			if (delivery.error) {
-				sendError = delivery.error.message;
-				break;
-			}
+		// 注意：一起发送时渠道内部可能直接 throw（不再走 yield {error}），统一收进 sendError，
+		// 否则会绕过下面的自动入队逻辑。
+		try {
+			for await (const delivery of deliveries) {
+				if (delivery.error) {
+					sendError = delivery.error.message;
+					break;
+				}
 
-			emailResults.push(...delivery.emails);
+				emailResults.push(...delivery.emails);
+			}
+		} catch (error) {
+			sendError = error?.message || String(error);
 		}
 
 		if (!separate) {
@@ -936,7 +942,7 @@ const emailService = {
 				if (!allInternal && !params.fromQueue) {
 					await sendTaskService.enqueue(c, {
 						userId,
-						accountId: saveParams.accountId,
+						accountId,
 						params: {
 							name, receiveEmail, ccEmail, bccEmail,
 							subject, content: html, text, replyTo,
@@ -960,7 +966,7 @@ const emailService = {
 		if (sendError && failedRecipients.length > 0 && !allInternal && !params.fromQueue) {
 			await sendTaskService.enqueue(c, {
 				userId,
-				accountId: saveParams.accountId,
+				accountId,
 				params: {
 					name, receiveEmail: failedRecipients, ccEmail, bccEmail,
 					subject, content: html, text, replyTo,

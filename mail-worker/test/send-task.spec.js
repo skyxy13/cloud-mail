@@ -23,6 +23,51 @@ describe('send task queue', () => {
 		await dbInit.init(makeContext());
 	});
 
+	it('站外发信失败时自动入队，并抛出服务商错误（回归 saveParams undefined）', async () => {
+		const c = makeContext();
+		const {default: settingService} = await import('../src/service/setting-service');
+		const {default: setting} = await import('../src/entity/setting');
+		const {default: account} = await import('../src/entity/account');
+		const {default: user} = await import('../src/entity/user');
+		const {default: role} = await import('../src/entity/role');
+		const {default: emailService} = await import('../src/service/email-service');
+
+		await orm(c).update(setting).set({
+			sendProviders: JSON.stringify({'example.com': {provider: 'resend', token: 're_invalid'}})
+		}).run();
+		await settingService.refresh(c);
+		await orm(c).update(role).set({sendType: 'count', sendCount: 1000}).where(eq(role.roleId, 1)).run();
+
+		const userRow = await orm(c).insert(user).values({email: 'fail-user@example.com', password: 'x', salt: 's', type: 1}).returning().get();
+		const accountRow = await orm(c).insert(account).values({
+			email: 'fail-box@example.com', name: 'box', userId: userRow.userId, status: 0, allReceive: 0, sort: 0, isDel: 0
+		}).returning().get();
+
+		globalThis.fetch = async () => new Response(JSON.stringify({message: 'invalid api key'}), {
+			status: 401, headers: {'content-type': 'application/json'}
+		});
+
+		let error = null;
+		try {
+			await emailService.send(c, {
+				accountId: accountRow.accountId, name: 'box',
+				receiveEmail: ['someone@outside-test.com'], ccEmail: [], bccEmail: [],
+				subject: '失败入队', content: '<p>x</p>', text: 'x',
+				manyType: 'together', attachments: []
+			}, userRow.userId);
+		} catch (e) {
+			error = e;
+		}
+
+		expect(String(error?.message || '')).not.toContain('saveParams');
+		expect(error).toBeTruthy();
+
+		const rows = await orm(c).select().from(sendTask).all();
+		const mine = rows.filter(row => String(row.payload).includes('失败入队'));
+		expect(mine.length).toBe(1);
+		expect(Number(mine[0].status)).toBe(0);
+	});
+
 	it('enqueues a task and exposes the next due time', async () => {
 		const c = makeContext();
 		const row = await sendTaskService.enqueue(c, {
