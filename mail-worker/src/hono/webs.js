@@ -28,4 +28,5 @@ import '../api/audit-api'
 import '../api/att-api'
 import '../api/label-api'
 import '../api/auth-api'
+import '../api/dashboard-api'
 export default app;

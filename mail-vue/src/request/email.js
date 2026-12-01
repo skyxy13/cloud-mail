@@ -17,6 +17,11 @@ export function emailRead(emailIds) {
     return http.put('/email/read', {emailIds})
 }
 
+// 导出邮箱为 mbox（返回完整 response，便于读取 x-export-count 头）
+export function emailExport(accountId, type) {
+    return http.get('/email/export', {params: {accountId, type}, responseType: 'blob', noMsg: true, timeout: 120000})
+}
+
 // 重发某条已发送邮件（失败/退信后重试）
 export function emailResend(emailId) {
     return http.post('/email/resend', {emailId})

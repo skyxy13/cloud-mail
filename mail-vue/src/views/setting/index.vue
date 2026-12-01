@@ -39,6 +39,7 @@
                 ? $t('storageUsedOnly', {used: storage.usedText})
                 : $t('storageUsed', {used: storage.usedText, limit: storage.limitText}) }}
           </span>
+          <el-button size="small" text type="primary" @click="openCleanup">{{ $t('storageCleanup') }}</el-button>
         </div>
       </div>
       <div class="item setting-row">
@@ -140,6 +141,41 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="cleanupShow" :title="$t('storageCleanup')" width="560px">
+      <div class="cleanup-desc">{{ $t('storageCleanupDesc') }}</div>
+      <div class="cleanup-form">
+        <span>{{ $t('cleanupMode') }}</span>
+        <el-radio-group v-model="cleanupForm.mode" size="small">
+          <el-radio-button label="old" value="old">{{ $t('cleanupModeOld') }}</el-radio-button>
+          <el-radio-button label="all" value="all">{{ $t('cleanupModeAll') }}</el-radio-button>
+        </el-radio-group>
+        <el-input-number v-if="cleanupForm.mode === 'old'" v-model="cleanupForm.beforeDays" :min="1" :max="3650"
+                         size="small" controls-position="right"/>
+        <span v-if="cleanupForm.mode === 'old'">{{ $t('cleanupDaysUnit') }}</span>
+        <el-checkbox v-model="cleanupForm.onlyAttachments">{{ $t('cleanupOnlyAttachments') }}</el-checkbox>
+      </div>
+
+      <div class="cleanup-title">{{ $t('cleanupTopTitle') }}</div>
+      <el-table :data="topEmails" size="small" max-height="260px" v-loading="cleanupLoading">
+        <el-table-column prop="subject" :label="$t('subject')" min-width="180" show-overflow-tooltip/>
+        <el-table-column prop="sendEmail" :label="$t('sender')" min-width="160" show-overflow-tooltip/>
+        <el-table-column :label="$t('attachmentSize')" width="110">
+          <template #default="{ row }">{{ row.bytesText }}</template>
+        </el-table-column>
+        <el-table-column prop="attCount" :label="$t('attachmentCount')" width="90"/>
+        <el-table-column :label="$t('action')" width="80">
+          <template #default="{ row }">
+            <el-button size="small" text type="danger" @click="removeOne(row)">{{ $t('delete') }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <template #footer>
+        <el-button @click="cleanupShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="danger" :loading="cleanupLoading" @click="runCleanup">{{ $t('cleanupRunBtn') }}</el-button>
+      </template>
+    </el-dialog>
+
     <div class="language">
       <div class="title">{{$t('language')}}</div>
       <div class="language-row setting-row">
@@ -195,7 +231,7 @@ import {oauthMyList, oauthMyBind, oauthMyUnbind} from "@/request/ouath.js";
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountSetName, accountStorage} from "@/request/account.js";
+import {accountSetName, accountStorage, accountStorageClean, accountStorageTop} from "@/request/account.js";
 import {
   kickOthers as requestKickOthers,
   kickSession,
@@ -219,6 +255,67 @@ const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const storage = ref(null)
+
+// ===== 容量清理 =====
+const cleanupShow = ref(false)
+const cleanupLoading = ref(false)
+const topEmails = ref([])
+const cleanupForm = reactive({mode: 'old', beforeDays: 90, onlyAttachments: false})
+
+function openCleanup() {
+  cleanupShow.value = true
+  loadTopEmails()
+}
+
+function loadTopEmails() {
+  const accountId = accountStore.currentAccountId
+  if (!accountId) return
+  cleanupLoading.value = true
+  accountStorageTop(accountId).then(list => {
+    topEmails.value = list || []
+  }).catch(() => {}).finally(() => {
+    cleanupLoading.value = false
+  })
+}
+
+function runCleanup() {
+  const accountId = accountStore.currentAccountId
+  if (!accountId) return
+  ElMessageBox.confirm(t('cleanupConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    cleanupLoading.value = true
+    return accountStorageClean({
+      accountId,
+      mode: cleanupForm.mode,
+      beforeDays: cleanupForm.mode === 'old' ? cleanupForm.beforeDays : 0,
+      onlyAttachments: cleanupForm.onlyAttachments ? 1 : 0
+    })
+  }).then(num => {
+    ElMessage({message: t('cleanupDone', {count: num || 0}), type: 'success', plain: true})
+    loadTopEmails()
+    loadStorage()
+  }).catch(() => {}).finally(() => {
+    cleanupLoading.value = false
+  })
+}
+
+function removeOne(row) {
+  const accountId = accountStore.currentAccountId
+  if (!accountId) return
+  ElMessageBox.confirm(t('deleteEmailConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    return accountStorageClean({accountId, mode: 'single', emailIds: [row.emailId]})
+  }).then(() => {
+    loadTopEmails()
+    loadStorage()
+  }).catch(() => {})
+}
 
 // ===== 两步验证 =====
 const totp = reactive({enabled: false})

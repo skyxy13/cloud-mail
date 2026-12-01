@@ -119,6 +119,16 @@ const routers = {
             menu: true
         }
     }],
+    'analysis:query': [{
+        path: '/dashboard',
+        name: 'dashboard',
+        component: () => import('@/views/dashboard/index.vue'),
+        meta: {
+            title: 'dashboardTitle',
+            name: 'dashboard',
+            menu: true
+        }
+    }],
     'audit:query': [{
         path: '/audit',
         name: 'audit',

@@ -23,6 +23,10 @@
           <el-option v-for="label in labels" :key="label.labelId" :value="label.labelId"
                      :label="label.name + (label.emailCount ? ' (' + label.emailCount + ')' : '')"/>
         </el-select>
+        <el-tooltip v-if="['email', 'send'].includes(props.type)" :content="t('exportMailbox')" effect="dark">
+          <Icon class="icon export-mailbox" icon="fluent:arrow-download-24-regular" width="18" height="18"
+                @click="exportMailbox"/>
+        </el-tooltip>
         <el-tooltip :content="t('labelManage')" effect="dark">
           <Icon v-if="showLabelFilter" class="icon label-manage" icon="fluent:tag-20-regular" width="18" height="18"
                 @click="openLabelDialog(null)"/>
@@ -304,6 +308,8 @@ import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 import {ElMessageBox} from "element-plus";
 import {labelAdd, labelBind, labelDelete, labelList, labelUnbind} from "@/request/label.js";
+import {emailExport} from "@/request/email.js";
+import {useAccountStore} from "@/store/account.js";
 
 const props = defineProps({
   getEmailList: Function,
@@ -591,6 +597,30 @@ const canResend = (email) => {
 function resendRightClick() {
   if (!canResend(rightClickEmail.value)) return
   props.resend?.(rightClickEmail.value)
+}
+
+// 导出当前邮箱为 mbox
+function exportMailbox() {
+  const accountId = accountStore.currentAccountId
+  if (!accountId) return
+
+  ElMessageBox.confirm(t('exportConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    const type = props.type === 'send' ? 1 : 0
+    const response = await emailExport(accountId, type)
+    const blob = new Blob([response.data], {type: 'application/mbox'})
+    const count = response.headers?.['x-export-count'] || ''
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'mailbox-' + (type === 1 ? 'sent' : 'inbox') + '.mbox'
+    link.click()
+    URL.revokeObjectURL(url)
+    ElMessage({message: t('exportSuccess', {count: count || '-'}), type: 'success', plain: true})
+  }).catch(() => {})
 }
 
 // ===== 标签 =====
@@ -1132,6 +1162,10 @@ function renderHighlight(value) {
 
 </script>
 <style lang="scss" scoped>
+.export-mailbox {
+  margin-left: 6px;
+}
+
 .label-chips {
   display: flex;
   flex-wrap: wrap;
