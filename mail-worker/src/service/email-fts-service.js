@@ -119,10 +119,12 @@ const emailFtsService = {
 		return { query, sql: 'email.email_id IN (SELECT rowid FROM email_fts_short WHERE email_fts_short MATCH ?)' };
 	},
 
-	// 重建索引（/init 时调用）：游标分页推进，单次最多处理 maxRows 条
-	async rebuild(c, maxRows = 5000) {
+	// 重建索引（/init、升级、cron 调用）：从 fromId 之后开始，单次最多处理 maxRows 条。
+	// 返回 { handled, lastId }，调用方可用 lastId 作为下次的起点续跑（支持超大邮箱分批推进）。
+	async rebuildFrom(c, fromId = 0, maxRows = 5000) {
 		let handled = 0;
-		let cursor = 0;
+		let cursor = Number(fromId) || 0;
+		let done = false;
 		const pageSize = 200;
 
 		try {
@@ -132,7 +134,8 @@ const emailFtsService = {
 					content: email.content, sendEmail: email.sendEmail, name: email.name
 				}).from(email).where(gt(email.emailId, cursor)).orderBy(asc(email.emailId)).limit(pageSize).all();
 
-				if (rows.length === 0) break;
+				if (rows.length === 0) { done = true; break; }
+				if (rows.length < pageSize) done = true;
 
 				for (const row of rows) {
 					await this.remove(c, row.emailId);
@@ -146,7 +149,13 @@ const emailFtsService = {
 			console.warn('fts rebuild failed: ' + (e?.message || e));
 		}
 
-		return handled;
+		return { handled, lastId: cursor, done };
+	},
+
+	// 兼容旧调用：返回处理条数
+	async rebuild(c, maxRows = 5000) {
+		const result = await this.rebuildFrom(c, 0, maxRows);
+		return result.handled;
 	}
 };
 

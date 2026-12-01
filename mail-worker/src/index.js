@@ -73,14 +73,22 @@ export default {
 			console.warn('cron auto migrate failed: ' + (e?.message || e));
 		}
 
-		// 短词（bigram）索引为空但库里有邮件时补建一次，保证 2 字中文也能搜到历史邮件
+		// 短词（bigram）索引：用 KV 游标分批推进，直到把历史邮件都补建一遍（支持超大邮箱）
 		try {
-			const shortCount = await env.db.prepare('select count(*) as n from email_fts_short').first();
-			if (Number(shortCount?.n) === 0) {
-				const mailCount = await env.db.prepare('select count(*) as n from email').first();
-				if (Number(mailCount?.n) > 0) {
-					const handled = await emailFtsService.rebuild({ env }, 5000);
-					console.log('cron fts short index rebuilt: ' + handled);
+			const done = await env.kv.get('fts_short_done');
+			if (!done) {
+				const cursorKey = 'fts_rebuild_cursor';
+				const fromId = Number(await env.kv.get(cursorKey)) || 0;
+				const result = await emailFtsService.rebuildFrom({ env }, fromId, 5000);
+
+				if (result.done) {
+					// 这一轮已经走到末尾
+					await env.kv.put('fts_short_done', '1');
+					await env.kv.delete(cursorKey);
+					console.log('cron fts short index finished: ' + result.handled);
+				} else {
+					await env.kv.put(cursorKey, String(result.lastId));
+					console.log('cron fts short index progress: ' + result.handled + ' lastId=' + result.lastId);
 				}
 			}
 		} catch (e) {

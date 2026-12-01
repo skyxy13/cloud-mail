@@ -111,8 +111,9 @@ app.post('/email/fts/rebuild', async (c) => {
 	}
 
 	const params = await c.req.json().catch(() => ({}));
-	const handled = await emailFtsService.rebuild(c, Number(params.maxRows) || 2000);
-	return c.json(result.ok({handled}));
+	// from = 上次返回的 lastId，用于超大邮箱分批续跑
+	const result = await emailFtsService.rebuildFrom(c, Number(params.from) || 0, Number(params.maxRows) || 2000);
+	return c.json(result.ok(result));
 });
 
 // 重发某条已发送邮件（失败 / 退信后可重试）
