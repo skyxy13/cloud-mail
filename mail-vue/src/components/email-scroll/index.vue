@@ -672,7 +672,9 @@ async function exportMailbox(format = 'mbox') {
   let total = 0
 
   while (batch < 10) {
-    const response = await emailExport(accountId, type, {format, startId})
+    // zip 附件大，单批小一些，避免单次响应过大
+    const batchLimit = format === 'zip' ? 100 : undefined
+    const response = await emailExport(accountId, type, {format, startId, limit: batchLimit})
     const count = Number(response.headers?.['x-export-count'] || 0)
     total += count
 

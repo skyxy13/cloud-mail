@@ -9,6 +9,8 @@ import emailUtils from '../utils/email-utils';
 import dayjs from 'dayjs';
 
 const MAX_MESSAGES = 500;
+// 单次导出体积上限（附件按 base64 读进内存，太大容易触到 Worker 内存上限）
+const MAX_BYTES = 64 * 1024 * 1024;
 
 // 把库里的一封邮件组装成 MIME 文本（供 mbox 导出）
 const exportService = {
@@ -265,10 +267,29 @@ const exportService = {
 			.limit(limit + 1)
 			.all();
 
-		const hasMore = rows.length > limit;
+		let hasMore = rows.length > limit;
 		if (hasMore) rows.length = limit;
 
 		const attachments = await this.loadAttachments(c, rows.map(row => row.emailId));
+
+		// 体积保护：正文 + 附件（base64）累计超过 MAX_BYTES 就截断本批，剩下的留给下一批
+		let accumulated = 0;
+		let cutIndex = rows.length;
+		for (let i = 0; i < rows.length; i++) {
+			const row = rows[i];
+			const attList = attachments[row.emailId] || [];
+			const attBytes = attList.reduce((sum, item) => sum + (item.content?.length || 0), 0);
+			const bodyBytes = (row.content?.length || 0) + (row.text?.length || 0) + attBytes;
+
+			if (i > 0 && accumulated + bodyBytes > MAX_BYTES) {
+				cutIndex = i;
+				hasMore = true;
+				break;
+			}
+			accumulated += bodyBytes;
+		}
+
+		if (cutIndex < rows.length) rows.length = cutIndex;
 
 		const chunks = [];
 		for (const row of rows) {

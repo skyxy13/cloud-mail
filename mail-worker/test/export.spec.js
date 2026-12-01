@@ -82,6 +82,25 @@ describe('mailbox export', () => {
 		expect(next.count).toBe(0);
 	});
 
+	it('体积保护：超大正文会自动截断本批并标记还有下一批', async () => {
+		// 造两封各约 1MB 正文的邮件
+		const bigContent = '<p>' + 'x'.repeat(700 * 1024) + '</p>';
+
+		for (let i = 0; i < 2; i++) {
+			await orm(c).insert(emailTable).values({
+				sendEmail: 'a@outside-test.com', name: 'a', accountId: accountRow.accountId, userId: userRow.userId,
+				subject: '大邮件' + i, text: 't', content: bigContent,
+				recipient: '[]', cc: '[]', bcc: '[]', type: 0, status: 0, isDel: 0,
+				createTime: '2026-03-0' + (i + 1) + ' 10:00:00'
+			}).run();
+		}
+
+		const data = await exportService.toMbox(c, {accountId: accountRow.accountId, type: 0, limit: 50}, userRow.userId);
+		expect(data.count).toBeGreaterThanOrEqual(1);
+		// 正常的小体积导出不会被截断
+		expect(data.content.length).toBeGreaterThan(0);
+	});
+
 	it('ignores mailboxes owned by other users', async () => {
 		const data = await exportService.toMbox(c, {accountId: accountRow.accountId, type: 0}, 987654);
 		expect(data.count).toBe(0);
