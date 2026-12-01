@@ -61,6 +61,8 @@ const emailService = {
 			startDate,
 			endDate,
 			labelId,
+			hasAttachment,
+			unreadOnly,
 		} = params;
 
 		size = Number(size);
@@ -110,6 +112,8 @@ const emailService = {
 			startDate,
 			endDate,
 			labelId,
+			hasAttachment,
+			unreadOnly,
 		});
 		const countFilters = this.emailListFilters({
 			userId,
@@ -122,6 +126,8 @@ const emailService = {
 			startDate,
 			endDate,
 			labelId,
+			hasAttachment,
+			unreadOnly,
 		});
 		const columns = full ? emailListColumns : emailBriefColumns;
 
@@ -254,6 +260,8 @@ const emailService = {
 		startDate,
 		endDate,
 		labelId,
+		hasAttachment,
+		unreadOnly,
 	}) {
 		const conditions = [
 			eq(email.userId, userId),
@@ -308,6 +316,16 @@ const emailService = {
 					));
 				}
 			}
+		}
+
+		// 只显示有附件的邮件
+		if (Number(hasAttachment) === 1) {
+			conditions.push(sql`${email.emailId} IN (SELECT email_id FROM attachments)`);
+		}
+
+		// 只看未读
+		if (Number(unreadOnly) === 1) {
+			conditions.push(eq(email.unread, 0));
 		}
 
 		// 按标签过滤

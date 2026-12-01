@@ -23,6 +23,34 @@
           <el-option v-for="label in labels" :key="label.labelId" :value="label.labelId"
                      :label="label.name + (label.emailCount ? ' (' + label.emailCount + ')' : '')"/>
         </el-select>
+        <el-popover placement="bottom-start" :width="260" trigger="click">
+          <template #reference>
+            <span class="advanced-filter-trigger">
+              <Icon class="icon" icon="fluent:filter-20-regular" width="18" height="18"/>
+              <span v-if="advancedActive" class="advanced-dot"/>
+            </span>
+          </template>
+          <div class="advanced-filter">
+            <div class="advanced-row">
+              <span>{{ t('filterUnreadOnly') }}</span>
+              <el-switch v-model="advanced.unreadOnly" size="small" @change="refresh"/>
+            </div>
+            <div class="advanced-row">
+              <span>{{ t('filterHasAttachment') }}</span>
+              <el-switch v-model="advanced.hasAttachment" size="small" @change="refresh"/>
+            </div>
+            <div class="advanced-row">
+              <span>{{ t('filterLabel') }}</span>
+              <el-select v-model="labelFilterId" size="small" clearable :placeholder="t('all')"
+                         :style="{width: '120px'}" @change="refresh">
+                <el-option v-for="label in labels" :key="label.labelId" :value="label.labelId" :label="label.name"/>
+              </el-select>
+            </div>
+            <div class="advanced-footer">
+              <el-button size="small" text @click="resetAdvanced">{{ t('reset') }}</el-button>
+            </div>
+          </div>
+        </el-popover>
         <el-tooltip v-if="['email', 'send'].includes(props.type)" :content="t('exportMailbox')" effect="dark">
           <Icon class="icon export-mailbox" icon="fluent:arrow-download-24-regular" width="18" height="18"
                 @click="exportMailbox"/>
@@ -307,6 +335,7 @@ import {EmailUnreadEnum} from "@/enums/email-enum.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 import {ElMessageBox} from "element-plus";
+import {useRoute} from "vue-router";
 import {labelAdd, labelBind, labelDelete, labelList, labelUnbind} from "@/request/label.js";
 import {emailExport} from "@/request/email.js";
 import {useAccountStore} from "@/store/account.js";
@@ -379,6 +408,17 @@ const noLoading = ref(false);
 const emailList = reactive([])
 // 标签筛选状态：setup 顶部会立刻调用 getEmailList()，必须早于此声明
 const labelFilterId = ref(null)
+// 高级筛选：仅未读 / 有附件
+const advanced = reactive({unreadOnly: false, hasAttachment: false})
+const advancedActive = computed(() => advanced.unreadOnly || advanced.hasAttachment || !!labelFilterId.value)
+const route = useRoute()
+
+function resetAdvanced() {
+  advanced.unreadOnly = false
+  advanced.hasAttachment = false
+  labelFilterId.value = null
+  refresh()
+}
 const expandList = reactive([])
 const total = ref(0);
 const checkAll = ref(false);
@@ -708,6 +748,18 @@ function filterByLabel(label) {
   refresh()
 }
 
+// 侧边栏点标签会带 ?labelId=xx，这里同步过来
+function syncLabelFromRoute() {
+  const query = route?.query?.labelId
+  labelFilterId.value = query ? Number(query) : null
+}
+
+watch(() => route?.query?.labelId, () => {
+  syncLabelFromRoute()
+  refresh()
+})
+
+syncLabelFromRoute()
 loadLabels()
 
 const handleContextmenu = (event, email) => {
@@ -1040,7 +1092,11 @@ function getEmailList(refresh = false) {
   }
   let start = Date.now();
 
-  return props.getEmailList(emailId, queryParam.size, { labelId: labelFilterId.value }).then(async data => {
+  return props.getEmailList(emailId, queryParam.size, {
+    labelId: labelFilterId.value,
+    hasAttachment: advanced.hasAttachment ? 1 : 0,
+    unreadOnly: advanced.unreadOnly ? 1 : 0
+  }).then(async data => {
     let end = Date.now();
     let duration = end - start;
     if (duration < 300 && !emailId) {
@@ -1162,6 +1218,42 @@ function renderHighlight(value) {
 
 </script>
 <style lang="scss" scoped>
+.advanced-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  cursor: pointer;
+  position: relative;
+}
+
+.advanced-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+}
+
+.advanced-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.advanced-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.advanced-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .export-mailbox {
   margin-left: 6px;
 }

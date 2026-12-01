@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeAll } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { dbInit } from '../src/init/init';
 import orm from '../src/entity/orm';
 import emailTable from '../src/entity/email';
@@ -79,6 +80,32 @@ describe('labels', () => {
 			accountId: accountRow.accountId, type: 'receive', size: 20, labelId: label.labelId, full: 0
 		}, userRow.userId);
 		expect(after.list.length).toBe(0);
+	});
+
+	it('高级筛选：只看未读 / 只看有附件', async () => {
+		// mailB 造一个附件，并把它设为未读
+		const {att} = await import('../src/entity/att');
+		await orm(c).insert(att).values({
+			emailId: mailB.emailId, accountId: accountRow.accountId, userId: userRow.userId,
+			key: 'filter-key', filename: 'a.txt', size: 10, mimeType: 'text/plain', type: 0, status: 0
+		}).run();
+		await orm(c).update(emailTable).set({unread: 0}).where(eq(emailTable.emailId, mailB.emailId)).run();
+		await orm(c).update(emailTable).set({unread: 1}).where(eq(emailTable.emailId, mailA.emailId)).run();
+
+		const withAtt = await emailService.list(c, {
+			accountId: accountRow.accountId, type: 'receive', size: 20, full: 0, hasAttachment: 1
+		}, userRow.userId);
+		expect(withAtt.list.map(item => item.emailId)).toEqual([mailB.emailId]);
+
+		const unread = await emailService.list(c, {
+			accountId: accountRow.accountId, type: 'receive', size: 20, full: 0, unreadOnly: 1
+		}, userRow.userId);
+		expect(unread.list.map(item => item.emailId)).toEqual([mailB.emailId]);
+
+		const all = await emailService.list(c, {
+			accountId: accountRow.accountId, type: 'receive', size: 20, full: 0
+		}, userRow.userId);
+		expect(all.list.length).toBeGreaterThanOrEqual(2);
 	});
 
 	it('ignores mails owned by other users and deletes with relations', async () => {

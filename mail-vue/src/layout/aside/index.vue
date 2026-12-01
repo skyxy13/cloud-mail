@@ -30,6 +30,16 @@
           <Icon icon="solar:star-line-duotone" width="20" height="20" />
           <span class="menu-name" style="margin-left: 16px">{{$t('starred')}}</span>
         </el-menu-item>
+        <template v-if="labels.length">
+          <div class="manage-title"><div>{{ $t('labels') }}</div></div>
+          <el-menu-item v-for="item in labels" :key="item.labelId" :index="'label-' + item.labelId"
+                        :class="String(route.query.labelId) === String(item.labelId) ? 'choose-item' : ''"
+                        @click="openLabel(item)">
+            <span class="label-dot" :style="{background: item.color || '#409EFF'}"/>
+            <span class="menu-name label-name">{{ item.name }}</span>
+            <span class="label-count">{{ item.emailCount || 0 }}</span>
+          </el-menu-item>
+        </template>
         <el-menu-item @click="router.push({name: 'setting'})" index="setting"
                       :class="route.meta.name === 'setting' ? 'choose-item' : ''">
           <Icon icon="fluent:settings-48-regular" width="20" height="20" />
@@ -90,15 +100,32 @@
 
 <script setup>
 import router from "@/router/index.js";
-import {computed} from "vue";
+import {computed, ref, watch} from "vue";
 import { useRoute } from "vue-router";
 import {Icon} from "@iconify/vue";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
+import {labelList} from "@/request/label.js";
+import {useAccountStore} from "@/store/account.js";
 
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
 const route = useRoute();
+const accountStore = useAccountStore();
+const labels = ref([])
+
+function loadLabels() {
+  labelList().then(list => {
+    labels.value = list || []
+  }).catch(() => {})
+}
+
+function openLabel(item) {
+  router.push({name: 'email', query: {labelId: item.labelId}})
+}
+
+loadLabels()
+watch(() => accountStore.currentAccountId, loadLabels)
 const logoUrl = `${import.meta.env.BASE_URL}mail.png`
 const titleUsesDisplayFont = computed(() => !/\p{Script=Han}/u.test(settingStore.settings.title || ''))
 
@@ -189,6 +216,28 @@ function openCompose() {
   @media (max-width: 767px) {
     display: none;
   }
+}
+
+.label-dot {
+  width: 10px;
+  height: 10px;
+  margin-left: 4px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.label-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: 12px;
+}
+
+.label-count {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-left: 6px;
 }
 
 .manage-title {
