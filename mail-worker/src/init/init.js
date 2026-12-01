@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB', 'v3_16DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB', 'v3_16DB', 'v3_17DB'
 ];
 
 const dbInit = {
@@ -42,6 +42,7 @@ const dbInit = {
 		await this.v3_14DB(c);
 		await this.v3_15DB(c);
 		await this.v3_16DB(c);
+		await this.v3_17DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -57,6 +58,20 @@ const dbInit = {
 			));
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// v3_17：重建全文索引表。v3_16 早期版本建的是 contentless + unicode61，
+	// 中文无法子串搜索，且 contentless 表不支持按 rowid 删除，这里直接换成普通 FTS5(trigram)
+	async v3_17DB(c) {
+		try {
+			await c.env.db.prepare('DROP TABLE IF EXISTS email_fts').run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		if (await this.createFtsTable(c, 'trigram') === false) {
+			await this.createFtsTable(c, 'unicode61');
 		}
 	},
 

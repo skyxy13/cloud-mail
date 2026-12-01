@@ -59,23 +59,33 @@ const emailFtsService = {
 		return { query, sql: 'email.email_id IN (SELECT rowid FROM email_fts WHERE email_fts MATCH ?)' };
 	},
 
-	// 重建索引（/init 时调用，分页推进，返回本轮处理的数量）
-	async rebuild(c, limit = 2000) {
+	// 重建索引（/init 时调用）：游标分页推进，单次最多处理 maxRows 条
+	async rebuild(c, maxRows = 5000) {
 		let handled = 0;
-		try {
-			const rows = await orm(c).select({
-				emailId: email.emailId, subject: email.subject, text: email.text,
-				content: email.content, sendEmail: email.sendEmail, name: email.name
-			}).from(email).orderBy(asc(email.emailId)).limit(limit).all();
+		let cursor = 0;
+		const pageSize = 200;
 
-			for (const row of rows) {
-				await this.remove(c, row.emailId);
-				await this.index(c, row);
-				handled++;
+		try {
+			while (handled < maxRows) {
+				const rows = await orm(c).select({
+					emailId: email.emailId, subject: email.subject, text: email.text,
+					content: email.content, sendEmail: email.sendEmail, name: email.name
+				}).from(email).where(gt(email.emailId, cursor)).orderBy(asc(email.emailId)).limit(pageSize).all();
+
+				if (rows.length === 0) break;
+
+				for (const row of rows) {
+					await this.remove(c, row.emailId);
+					await this.index(c, row);
+					handled++;
+				}
+
+				cursor = rows[rows.length - 1].emailId;
 			}
 		} catch (e) {
 			console.warn('fts rebuild failed: ' + (e?.message || e));
 		}
+
 		return handled;
 	}
 };
