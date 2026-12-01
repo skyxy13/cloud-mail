@@ -114,6 +114,42 @@ const settingService = {
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
 	},
 
+	// 管理员带着有效 token 访问时，允许自动补迁移（一个请求内完成，避免整站 503）
+	async tryAdminSelfUpgrade(c) {
+		if (c.get?.('self_upgrade_done')) return false;
+
+		try {
+			const cooldown = await c.env.kv.get('db_upgrade_cooldown');
+			if (cooldown) return false;
+
+			const jwt = c.req?.header?.(constant.TOKEN_HEADER);
+			if (!jwt) return false;
+
+			const { default: jwtUtils } = await import('../utils/jwt-utils');
+			const payload = await jwtUtils.verifyToken(c, jwt);
+			if (!payload?.userId || payload.gen !== constant.AUTH_GEN) return false;
+
+			const { default: userService } = await import('./user-service');
+			const userRow = await userService.selectById(c, payload.userId);
+			if (!userRow || userRow.email !== c.env.admin) return false;
+
+			c.set('self_upgrade_done', true);
+
+			const { dbInit } = await import('../init/init');
+			await dbInit.migrate(c);
+			console.log('auto db upgrade done by admin request');
+			return true;
+		} catch (e) {
+			console.warn('auto db upgrade failed: ' + (e?.message || e));
+			try {
+				await c.env.kv.put('db_upgrade_cooldown', '1', { expirationTtl: 300 });
+			} catch (err) {
+				// ignore
+			}
+			return false;
+		}
+	},
+
 	async query(c) {
 
 		if (c.get?.('setting')) {
@@ -126,11 +162,25 @@ const settingService = {
 			throw new BizError('数据库未初始化 Database not initialized.');
 		}
 
-		// 代码升级后数据库结构可能还没更新，给出明确提示而不是 D1_ERROR
+		// 代码升级后数据库结构可能还没更新：
+		//  - 管理员带着有效 token 访问 → 自动补迁移（免手工 /init）
+		//  - 登录接口放行，否则管理员连登录都进不来，就没机会触发自愈
+		//  - 其他人给出明确提示
 		if (setting.dbVersion !== constant.DB_VERSION) {
-			throw new BizError(t('dbUpgradeRequired', {
-				current: setting.dbVersion || 'unknown', target: constant.DB_VERSION
-			}), 503);
+			const path = c.req?.path || '';
+			const isLoginPath = path === '/login' || path === '/api/login';
+
+			if (!isLoginPath) {
+				const upgraded = await this.tryAdminSelfUpgrade(c);
+
+				if (upgraded) {
+					return this.query(c);
+				}
+
+				throw new BizError(t('dbUpgradeRequired', {
+					current: setting.dbVersion || 'unknown', target: constant.DB_VERSION
+				}), 503);
+			}
 		}
 
 		let domainList = c.env.domain;

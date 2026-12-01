@@ -205,6 +205,28 @@ app.use('*', async (c, next) => {
 
 	c.set('user',authInfo.user)
 
+	// 自愈式升级：管理员任何一条已登录请求都会触发（不依赖业务接口是否读 setting）。
+	// 失败进 5 分钟冷却，避免每条请求反复重试。
+	if (authInfo.user.email === c.env.admin) {
+		try {
+			const cached = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
+			const outdated = !cached || cached.dbVersion !== constant.DB_VERSION;
+
+			if (outdated && !(await c.env.kv.get('db_upgrade_cooldown'))) {
+				const { dbInit } = await import('../init/init');
+				await dbInit.migrate(c);
+				console.log('auto db upgrade done by admin request');
+			}
+		} catch (e) {
+			console.warn('auto db upgrade failed: ' + (e?.message || e));
+			try {
+				await c.env.kv.put('db_upgrade_cooldown', '1', { expirationTtl: 300 });
+			} catch (err) {
+				// ignore
+			}
+		}
+	}
+
 	return await next();
 });
 

@@ -36,7 +36,7 @@ app.post('/admin/db-upgrade', async (c) => {
 		throw new BizError(t('onlyAdminAllowed'), 403);
 	}
 
-	await dbInit.init(c);
+	await dbInit.migrate(c);
 
 	try {
 		await emailFtsService.rebuild(c, 2000);

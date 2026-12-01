@@ -18,6 +18,12 @@ const dbInit = {
 			return c.text('❌ JWT secret mismatch');
 		}
 
+		await this.migrate(c);
+		return c.text('success');
+	},
+
+	// 实际执行迁移（不校验 secret）：/init 与管理员自助升级共用
+	async migrate(c) {
 		await this.intDB(c);
 		await this.v2_3DB(c);
 		await this.v2_4DB(c);
@@ -47,7 +53,6 @@ const dbInit = {
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
-		return c.text('success');
 	},
 
 	// 记录已执行的迁移，便于排查线上结构版本
