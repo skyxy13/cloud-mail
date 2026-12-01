@@ -162,5 +162,6 @@ cloud-mail
 
 [Telegram](https://t.me/cloud_mail_tg)
 
+## 升级说明
 
-
+- v3.18 新增功能与升级步骤见 [doc/upgrade-v3.18.md](doc/upgrade-v3.18.md)
