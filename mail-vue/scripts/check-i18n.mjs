@@ -10,7 +10,10 @@ const locales = ['zh', 'en'];
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 // {{ x }} 是 vue-i18n 的字面量转义，先剔掉再检查
 function placeholders(message) {
-	const text = String(message).replace(/\{\{[\s\S]*?\}\}/g, '');
+	// {{ x }} 与 {'x'} 都是 vue-i18n 的字面量写法，先剔掉再检查命名占位符
+	const text = String(message)
+		.replace(/\{\{[\s\S]*?\}\}/g, '')
+		.replace(/\{'[^']*'\}/g, '');
 	return [...text.matchAll(/\{([^{}]*)\}/g)].map(match => match[1]);
 }
 
@@ -49,6 +52,18 @@ for (const locale of locales) {
 			if (!IDENT.test(name.trim())) {
 				problems.push(`[${locale}] ${key}: 非法占位符 {${name}}（只允许 a-zA-Z0-9_$），消息：${value.slice(0, 80)}`);
 			}
+		}
+	}
+}
+
+// 1.5) 消息里不能出现裸 @：vue-i18n 把 @ 当作链接消息语法（@:key），会抛 SyntaxError 导致整块渲染失败
+for (const locale of locales) {
+	for (const key of flatKeys(messages[locale])) {
+		const value = get(messages[locale], key);
+		if (typeof value !== 'string') continue;
+		const stripped = value.replace(/\{'@'\}/g, '').replace(/\{\{[\s\S]*?\}\}/g, '');
+		if (stripped.includes('@')) {
+			problems.push(`[${locale}] ${key}: 消息包含裸 @（vue-i18n 会当成链接消息），请写成 {'@'}，消息：${value.slice(0, 80)}`);
 		}
 	}
 }
