@@ -10,6 +10,7 @@ import { handleWsUpgrade } from './websocket/connect';
 import proxyService from './service/proxy-service';
 import scheduleService from './service/schedule-service';
 import attService from './service/att-service';
+import sendTaskService from './service/send-task-service';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
 export default {
 	 async fetch(req, env, ctx) {
@@ -51,6 +52,13 @@ export default {
 		// 分钟级精度由 Durable Object alarm 负责，小时任务里再做一次兜底
 		if (c.cron === '*/5 * * * *') {
 			await scheduleService.runDue({ env })
+
+		// 发送队列兜底：即使 alarm 丢失，每小时也能推进一次
+		try {
+			await sendTaskService.runDue({ env })
+		} catch (e) {
+			console.warn('send task cron failed: ' + (e?.message || e))
+		}
 			return;
 		}
 

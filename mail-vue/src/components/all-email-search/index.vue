@@ -101,6 +101,7 @@ let alignFrame = 0
 let listObserver = null
 
 const searchOptions = computed(() => [
+  {label: t('searchFull'), type: 'full'},
   {label: t('subject'), type: 'subject'},
   {label: t('sender'), type: 'sender'},
   {label: t('searchSenderAddress'), type: 'senderAddress'},

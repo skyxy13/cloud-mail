@@ -60,6 +60,19 @@ const dbInit = {
 		}
 	},
 
+	// 建 FTS5 表，返回是否成功（已存在也算成功）
+	async createFtsTable(c, tokenizer) {
+		try {
+			await c.env.db.prepare(
+				`CREATE VIRTUAL TABLE IF NOT EXISTS email_fts USING fts5(subject, text, send_email, name, tokenize='${tokenizer}')`
+			).run();
+			return true;
+		} catch (e) {
+			console.warn(`fts tokenizer ${tokenizer} unsupported: ${e.message}`);
+			return false;
+		}
+	},
+
 	// v3_16：一次性建好后续功能所需的表（审计日志 / 发送队列 / Push 订阅 / TOTP / 标签 / 全文索引）
 	async v3_16DB(c) {
 		const statements = [
@@ -114,14 +127,14 @@ const dbInit = {
 				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 			)`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS idx_email_label_rel ON email_label_rel(label_id, email_id)`,
-			`CREATE INDEX IF NOT EXISTS idx_email_label_rel_email ON email_label_rel(user_id, email_id)`,
-			`CREATE VIRTUAL TABLE IF NOT EXISTS email_fts USING fts5(
-				subject, text, send_email, name,
-				content='',
-				tokenize='unicode61'
-			)`
+			`CREATE INDEX IF NOT EXISTS idx_email_label_rel_email ON email_label_rel(user_id, email_id)`
 		];
 		await c.env.db.batch(statements.map(sql => c.env.db.prepare(sql)));
+
+		// 全文索引：优先用 trigram（支持中文子串），不支持时退回 unicode61
+		if (await this.createFtsTable(c, 'trigram') === false) {
+			await this.createFtsTable(c, 'unicode61');
+		}
 
 		// ALTER 不是幂等的，单独执行并忽略重复列
 		for (const sql of [

@@ -1,6 +1,7 @@
 import app from '../hono/hono';
 import result from '../model/result';
 import { dbInit } from '../init/init';
+import emailFtsService from '../service/email-fts-service';
 import constant from '../const/constant';
 import KvConst from '../const/kv-const';
 
@@ -24,6 +25,17 @@ app.get('/init/status', async (c) => {
 	}));
 });
 
-app.get('/init/:secret', (c) => {
-	return dbInit.init(c);
+app.get('/init/:secret', async (c) => {
+	const response = await dbInit.init(c);
+
+	// 初始化/升级完成后顺带重建全文索引（分页推进，失败不影响迁移结果）
+	try {
+		if (c.req.param('secret') === c.env.jwt_secret) {
+			await emailFtsService.rebuild(c, 2000);
+		}
+	} catch (e) {
+		console.warn('fts rebuild after init failed: ' + (e?.message || e));
+	}
+
+	return response;
 })

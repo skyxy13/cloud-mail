@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import scheduleService from '../service/schedule-service';
+import sendTaskService from '../service/send-task-service';
 
 // 每个用户一个实例（按 userId 命名），全部邮件共用 ALL_EMAIL_HUB。
 // 使用 Hibernation WebSocket：空闲可休眠，连接仍保持。
@@ -20,7 +21,19 @@ export class MailHub extends DurableObject {
 	// 分钟级精度只能靠 Durable Object alarm）
 	async arm() {
 		const context = { env: this.env };
-		const next = await scheduleService.nextDueTime(context);
+
+		// 定时发送与失败重试队列，取两者最近的时间
+		const candidates = [];
+		try {
+			const nextSchedule = await scheduleService.nextDueTime(context);
+			if (nextSchedule) candidates.push(nextSchedule);
+			const nextTask = await sendTaskService.nextDueTime(context);
+			if (nextTask) candidates.push(nextTask);
+		} catch (e) {
+			console.warn('arm lookup failed: ' + (e?.message || e));
+		}
+
+		const next = candidates.sort()[0];
 		if (!next) {
 			await this.ctx.storage.deleteAlarm();
 			return null;
@@ -41,7 +54,14 @@ export class MailHub extends DurableObject {
 		try {
 			await scheduleService.runDue(context);
 		} catch (e) {
-			console.warn('scheduled send failed: ' + e.message);
+			console.warn('scheduled send failed: ' + (e?.message || e));
+		}
+
+		// 失败重试队列
+		try {
+			await sendTaskService.runDue(context);
+		} catch (e) {
+			console.warn('send task run failed: ' + (e?.message || e));
 		}
 		await this.arm();
 	}

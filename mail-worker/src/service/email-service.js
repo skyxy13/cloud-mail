@@ -33,6 +33,8 @@ import proxyService from './proxy-service';
 import suppressionService from './suppression-service';
 import r2Service from './r2-service';
 import rateLimitService from './rate-limit-service';
+import sendTaskService from './send-task-service';
+import emailFtsService from './email-fts-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -277,6 +279,19 @@ const emailService = {
 			if (searchType === 'recipientAddress') {
 				conditions.push(sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`);
 			}
+
+			if (searchType === 'full') {
+				const fts = emailFtsService.matchSql(text);
+				if (fts) {
+					// 主题/正文/收发人一起搜，命中走 FTS 索引
+					conditions.push(sql`${email.emailId} IN (SELECT rowid FROM email_fts WHERE email_fts MATCH ${fts.query})`);
+				} else {
+					conditions.push(or(
+						sql`${email.subject} COLLATE NOCASE LIKE ${searchText}`,
+						sql`${email.text} COLLATE NOCASE LIKE ${searchText}`
+					));
+				}
+			}
 		}
 
 		const timeCond = this.createTimeCondition({ startDate, endDate, userId });
@@ -344,6 +359,18 @@ const emailService = {
 			if (searchType === 'account') {
 				conditions.push(this.emailAddressCondition(searchText));
 			}
+
+			if (searchType === 'full') {
+				const fts = emailFtsService.matchSql(text);
+				if (fts) {
+					conditions.push(sql`${email.emailId} IN (SELECT rowid FROM email_fts WHERE email_fts MATCH ${fts.query})`);
+				} else {
+					conditions.push(or(
+						sql`${email.subject} COLLATE NOCASE LIKE ${searchText}`,
+						sql`${email.text} COLLATE NOCASE LIKE ${searchText}`
+					));
+				}
+			}
 		}
 
 		const timeCond = this.createTimeCondition({ startDate, endDate });
@@ -379,9 +406,11 @@ const emailService = {
 			.run();
 	},
 
-	receive(c, params, cidAttList, r2domain) {
+	async receive(c, params, cidAttList, r2domain) {
 		params.content = this.imgReplace(params.content, cidAttList, r2domain)
-		return orm(c).insert(email).values({ ...params }).returning().get();
+		const emailRow = await orm(c).insert(email).values({ ...params }).returning().get();
+		await emailFtsService.index(c, emailRow);
+		return emailRow;
 	},
 
 	normalizeAddressList(value) {
@@ -826,7 +855,22 @@ const emailService = {
 		}
 
 		if (!separate) {
-			if (sendError) throw new BizError(sendError);
+			if (sendError) {
+				// 一起发送失败：整封入队重试（附件必须是直传 key）
+				if (!allInternal && !params.fromQueue) {
+					await sendTaskService.enqueue(c, {
+						userId,
+						accountId: saveParams.accountId,
+						params: {
+							name, receiveEmail, ccEmail, bccEmail,
+							subject, content: html, text, replyTo,
+							attachments, attachmentKeys
+						},
+						error: sendError
+					});
+				}
+				throw new BizError(sendError);
+			}
 			return emailResults;
 		}
 
@@ -834,9 +878,25 @@ const emailService = {
 		const sentRecipients = emailResults.flatMap(item =>
 			JSON.parse(item.recipient).map(recipient => recipient.address)
 		);
+		const failedRecipients = sendParams.receiveEmail.filter(address => !sentRecipients.includes(address));
+
+		// 站外发件失败自动入队重试（断点续发）；队列里的任务不会再入队
+		if (sendError && failedRecipients.length > 0 && !allInternal && !params.fromQueue) {
+			await sendTaskService.enqueue(c, {
+				userId,
+				accountId: saveParams.accountId,
+				params: {
+					name, receiveEmail: failedRecipients, ccEmail, bccEmail,
+					subject, content: html, text, replyTo,
+					attachments, attachmentKeys
+				},
+				error: sendError
+			});
+		}
+
 		return {
 			emails: emailResults,
-			failedRecipients: sendParams.receiveEmail.filter(address => !sentRecipients.includes(address)),
+			failedRecipients,
 			error: sendError
 		};
 	},
@@ -1004,6 +1064,7 @@ const emailService = {
 		await this.addDomainQuotaUsage(c, emailUtils.getDomain(sendEmail), deliveredCount);
 
 		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
+		await emailFtsService.index(c, emailResult);
 
 		if (imageDataList.length > 0) {
 			await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
@@ -1416,6 +1477,7 @@ const emailService = {
 		for (const emailData of receiveEmailList) {
 
 			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
+			await emailFtsService.index(c, emailRow);
 			emailRowList.push(emailRow);
 			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
 			notifyMailWsFromContext(c, emailRow);
