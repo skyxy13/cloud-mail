@@ -876,6 +876,21 @@ function formatImage(content) {
 // ===== 模板 / 签名 / 通讯录 =====
 const templates = ref([])
 
+// tiny-editor 只暴露了 getContent，写入要借 defValue 触发它内部的 setContent
+function setEditorContent(value) {
+  const next = value || ''
+  defValue.value = ''
+  nextTick(() => {
+    defValue.value = next
+  })
+  form.content = next
+}
+
+function insertIntoEditor(html) {
+  const current = editor.value?.getContent ? editor.value.getContent() : (defValue.value || form.content || '')
+  setEditorContent((current || '') + (html || ''))
+}
+
 function loadTemplates() {
   templateList().then(list => {
     templates.value = list || []
@@ -895,12 +910,7 @@ function applyTemplate(command) {
   }
 
   if (command.content) {
-    const current = editor.value?.getContent ? editor.value.getContent() : form.content
-    const merged = (current || '') + command.content
-    if (editor.value?.setContent) {
-      editor.value.setContent(merged)
-    }
-    form.content = merged
+    insertIntoEditor(command.content)
   }
 
   ElMessage({message: t('templateApplied'), type: 'success', plain: true})
@@ -910,14 +920,9 @@ function applyTemplate(command) {
 function appendSignature() {
   signatureFor(form.sendEmail).then(signature => {
     if (!signature?.content) return
-    const current = editor.value?.getContent ? editor.value.getContent() : form.content
+    const current = editor.value?.getContent ? editor.value.getContent() : (defValue.value || form.content || '')
     if (current && current.includes(signature.content)) return
-
-    const merged = (current || '') + '<br>' + signature.content
-    if (editor.value?.setContent) {
-      editor.value.setContent(merged)
-    }
-    form.content = merged
+    insertIntoEditor('<br>' + signature.content)
   }).catch(() => {})
 }
 
