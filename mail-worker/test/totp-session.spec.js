@@ -111,6 +111,22 @@ describe('totp + sessions', () => {
 		expect(legacy[0].loginTime).toBe('');
 	});
 
+	it('enableTotp 返回值包含 10 个恢复码（前端展示用）', async () => {
+		const c = makeContext();
+		const email = 'enable-return@example.com';
+		await userService.add(c, {email, type: 1, password: 'secret123'});
+		const userRow = await userService.selectByEmail(c, email);
+
+		const setup = await authService.setupTotp(c, userRow.userId);
+		const keyBytes = totpUtils.base32Decode(setup.secret);
+		const code = await totpUtils.hotp(keyBytes, Math.floor(Date.now() / 1000 / 30));
+		const result = await authService.enableTotp(c, {secret: setup.secret, code}, userRow.userId);
+
+		expect(Array.isArray(result.recoveryCodes)).toBe(true);
+		expect(result.recoveryCodes.length).toBe(10);
+		expect(result.recoveryCodes.every(item => /^[0-9a-f]{10}$/.test(item))).toBe(true);
+	});
+
 	it('生成恢复码并可用其中一个登录（用后失效）', async () => {
 		const c = makeContext();
 		const email = 'recovery-user@example.com';

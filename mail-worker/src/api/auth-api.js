@@ -31,8 +31,9 @@ app.post('/auth/totp/setup', async (c) => {
 });
 
 app.post('/auth/totp/enable', async (c) => {
-	await authService.enableTotp(c, await c.req.json(), userContext.getUserId(c));
-	return c.json(result.ok());
+	const data = await authService.enableTotp(c, await c.req.json(), userContext.getUserId(c));
+	// 恢复码只在这里返回一次，前端要展示给用户保存
+	return c.json(result.ok(data));
 });
 
 app.post('/auth/totp/recovery/regenerate', async (c) => {
