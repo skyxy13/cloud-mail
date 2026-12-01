@@ -74,7 +74,7 @@
           <div class="tools-empty" v-if="!loading && !contacts.length">{{ $t('noData') }}</div>
         </el-tab-pane>
         <!-- 收信规则 -->
-        <el-tab-pane :label="$t('rules')" name="rule">
+        <el-tab-pane :label="$t('inboxRules')" name="rule">
           <div class="tools-actions">
             <el-button size="small" type="primary" @click="openRule(null)">{{ $t('add') }}</el-button>
             <el-button size="small" :loading="loading" @click="loadRules">{{ $t('refresh') }}</el-button>
