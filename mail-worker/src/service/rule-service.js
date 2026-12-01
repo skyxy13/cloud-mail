@@ -84,7 +84,8 @@ const ruleService = {
 	},
 
 	// 新邮件落库后应用规则
-	async applyOnReceive(c, emailRow) {
+	// hasAttachmentHint：收信落库时附件可能还没入库，调用方直接告知真实值，避免查库查空
+	async applyOnReceive(c, emailRow, hasAttachmentHint) {
 		try {
 			if (!emailRow?.userId || Number(emailRow.type) !== 0) return [];
 
@@ -98,7 +99,9 @@ const ruleService = {
 			const from = String(emailRow.sendEmail || '').toLowerCase();
 			const to = String(emailRow.toEmail || '').toLowerCase();
 			const subject = String(emailRow.subject || '');
-			const hasAttachment = await this.hasAttachment(c, emailRow.emailId);
+			const hasAttachment = typeof hasAttachmentHint === 'boolean'
+				? hasAttachmentHint
+				: await this.hasAttachment(c, emailRow.emailId);
 
 			const applied = [];
 

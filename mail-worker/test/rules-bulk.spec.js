@@ -36,6 +36,35 @@ describe('rules / bulk queue / short search', () => {
 		label = await labelService.add(c, {name: '规则标签', color: '#f56c6c'}, userRow.userId);
 	});
 
+	it('「是否有附件」条件使用调用方给的真实值（回归：附件入库晚于规则导致永不命中）', async () => {
+		const attLabel = await labelService.add(c, {name: '附件标签', color: '#409eff'}, userRow.userId);
+		const rule = await ruleService.add(c, {
+			name: '只看附件',
+			conditions: {hasAttachment: 1},
+			actions: {labelId: attLabel.labelId}
+		}, userRow.userId);
+
+		const mkMail = (subject) => orm(c).insert(emailTable).values({
+			sendEmail: 'sender@outside-test.com', name: 'sender', accountId: accountRow.accountId, userId: userRow.userId,
+			subject, text: 'x', content: '<p>x</p>', toEmail: 'rule-box@example.com',
+			recipient: '[]', cc: '[]', bcc: '[]', type: 0, status: 0, isDel: 0, unread: 0
+		}).returning().get();
+
+		// 有附件：规则应命中
+		const withAtt = await mkMail('带附件邮件');
+		const applied = await ruleService.applyOnReceive(c, withAtt, true);
+		expect(applied).toContain(rule.ruleId);
+
+		const rel = await c.env.db.prepare('select 1 as ok from email_label_rel where email_id = ? and label_id = ?')
+			.bind(withAtt.emailId, attLabel.labelId).first();
+		expect(rel).toBeTruthy();
+
+		// 无附件：不应命中
+		const withoutAtt = await mkMail('无附件邮件');
+		const applied2 = await ruleService.applyOnReceive(c, withoutAtt, false);
+		expect(applied2).not.toContain(rule.ruleId);
+	});
+
 	it('applies rules to incoming mail', async () => {
 		const rule = await ruleService.add(c, {
 			name: '发票邮件',

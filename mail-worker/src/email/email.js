@@ -158,7 +158,10 @@ export async function email(message, env, ctx) {
 			}
 		}
 
-		let emailRow = await emailService.receive({ env }, params, cidAttachments, r2Domain);
+		// 附件在 receive 之后才入库，但「是否有附件」规则要用真实值，先告诉它
+		let emailRow = await emailService.receive({ env }, params, cidAttachments, r2Domain, {
+			hasAttachment: attachments.length > 0
+		});
 
 		attachments.forEach(attachment => {
 			attachment.emailId = emailRow.emailId;

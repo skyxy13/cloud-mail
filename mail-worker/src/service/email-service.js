@@ -451,13 +451,13 @@ const emailService = {
 			.run();
 	},
 
-	async receive(c, params, cidAttList, r2domain) {
+	async receive(c, params, cidAttList, r2domain, options = {}) {
 		params.content = this.imgReplace(params.content, cidAttList, r2domain)
 		const emailRow = await orm(c).insert(email).values({ ...params }).returning().get();
 		await emailFtsService.index(c, emailRow);
 
-		// 收信规则：打标签 / 标已读 / 加星标
-		await ruleService.applyOnReceive(c, emailRow);
+		// 收信规则：打标签 / 标已读 / 加星标（附件由调用方在落库后保存，这里用调用方给的真实值）
+		await ruleService.applyOnReceive(c, emailRow, options.hasAttachment);
 
 		// 浏览器推送：站外来信到达时提醒用户
 		this.pushNewMail(c, emailRow);
@@ -1560,13 +1560,8 @@ const emailService = {
 
 			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
 			await emailFtsService.index(c, emailRow);
-			await ruleService.applyOnReceive(c, emailRow);
-			this.pushNewMail(c, emailRow);
-			emailRowList.push(emailRow);
-			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
-			notifyMailWsFromContext(c, emailRow);
 
-			//设置附件保存
+			//设置附件保存（必须在跑收信规则之前，否则「是否有附件」条件永远不成立）
 			for (const attRow of attList) {
 				const attValues = {...attRow};
 				attValues.emailId = emailRow.emailId;
@@ -1575,6 +1570,12 @@ const emailService = {
 				attValues.attId = null;
 				await orm(c).insert(att).values(attValues).run();
 			}
+
+			await ruleService.applyOnReceive(c, emailRow, attList.length > 0);
+			this.pushNewMail(c, emailRow);
+			emailRowList.push(emailRow);
+			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
+			notifyMailWsFromContext(c, emailRow);
 
 		}
 
