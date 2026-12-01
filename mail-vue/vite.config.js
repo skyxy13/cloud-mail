@@ -33,6 +33,8 @@ export default defineConfig(({mode}) => {
                 },
                 workbox: {
                     disableDevLogs: true,
+                    // 浏览器推送处理器（public/push-sw.js）
+                    importScripts: ['push-sw.js'],
                     globPatterns: [],
                     runtimeCaching: [],
                     navigateFallback: null,

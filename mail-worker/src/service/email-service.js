@@ -36,6 +36,7 @@ import rateLimitService from './rate-limit-service';
 import sendTaskService from './send-task-service';
 import emailFtsService from './email-fts-service';
 import labelService from './label-service';
+import pushService from './push-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -430,7 +431,26 @@ const emailService = {
 		params.content = this.imgReplace(params.content, cidAttList, r2domain)
 		const emailRow = await orm(c).insert(email).values({ ...params }).returning().get();
 		await emailFtsService.index(c, emailRow);
+
+		// 浏览器推送：站外来信到达时提醒用户
+		this.pushNewMail(c, emailRow);
+
 		return emailRow;
+	},
+
+	// 推送失败不影响主流程，有 waitUntil 就挂着执行
+	pushNewMail(c, emailRow) {
+		const promise = pushService.notifyNewMail(c, emailRow).catch(e => {
+			console.warn('push new mail failed: ' + (e?.message || e));
+		});
+
+		try {
+			if (c.executionCtx?.waitUntil) {
+				c.executionCtx.waitUntil(promise);
+			}
+		} catch (e) {
+			// 忽略：没有 executionCtx 时后台跑
+		}
 	},
 
 	normalizeAddressList(value) {
@@ -1498,6 +1518,7 @@ const emailService = {
 
 			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
 			await emailFtsService.index(c, emailRow);
+			this.pushNewMail(c, emailRow);
 			emailRowList.push(emailRow);
 			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
 			notifyMailWsFromContext(c, emailRow);

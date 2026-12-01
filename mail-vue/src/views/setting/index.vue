@@ -76,6 +76,19 @@
     <div class="security">
       <div class="title">{{ $t('securityTitle') }}</div>
 
+      <div class="item setting-row" v-if="pushSupported">
+        <div>{{ $t('pushTitle') }}</div>
+        <div class="totp-cell">
+          <span class="totp-status" :class="{ on: push.enabled }">
+            {{ push.enabled ? $t('pushOn') : $t('pushOff') }}
+          </span>
+          <el-button size="small" :type="push.enabled ? 'default' : 'primary'" :loading="pushLoading" @click="togglePush">
+            {{ push.enabled ? $t('pushDisableBtn') : $t('pushEnableBtn') }}
+          </el-button>
+        </div>
+      </div>
+      <div class="totp-desc" v-if="pushSupported">{{ $t('pushDesc') }}</div>
+
       <div class="item setting-row">
         <div>{{ $t('totpTitle') }}</div>
         <div class="totp-cell">
@@ -247,6 +260,7 @@ import {
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
+import {pushSubscribe, pushUnsubscribe, pushVapid} from "@/request/push.js";
 import {tzDayjs} from "@/utils/day.js";
 import {useUiStore} from "@/store/ui.js";
 import ThemeSelector from "@/components/theme-selector/index.vue";
@@ -259,6 +273,83 @@ const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const storage = ref(null)
+
+// ===== 新邮件推送 =====
+const push = reactive({enabled: false, endpoint: ''})
+const pushLoading = ref(false)
+const pushSupported = ref(typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window)
+
+function base64UrlToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = window.atob(base64)
+  const output = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i)
+  return output
+}
+
+async function currentPushSubscription() {
+  const registration = await navigator.serviceWorker.ready
+  return registration.pushManager.getSubscription()
+}
+
+async function loadPushState() {
+  if (!pushSupported.value) return
+  try {
+    const sub = await currentPushSubscription()
+    push.enabled = !!sub
+    push.endpoint = sub?.endpoint || ''
+  } catch (e) {
+    push.enabled = false
+  }
+}
+
+async function togglePush() {
+  if (!pushSupported.value) return
+  pushLoading.value = true
+
+  try {
+    if (push.enabled) {
+      const sub = await currentPushSubscription()
+      if (sub) {
+        await pushUnsubscribe(sub.endpoint).catch(() => {})
+        await sub.unsubscribe().catch(() => {})
+      }
+      ElMessage({message: t('pushDisabledMsg'), type: 'success', plain: true})
+    } else {
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') {
+        ElMessage({message: t('pushPermissionDenied'), type: 'warning', plain: true})
+        return
+      }
+
+      const {publicKey} = await pushVapid()
+      const registration = await navigator.serviceWorker.ready
+      let sub = await registration.pushManager.getSubscription()
+
+      if (!sub) {
+        sub = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToUint8Array(publicKey)
+        })
+      }
+
+      const raw = sub.toJSON()
+      await pushSubscribe({
+        endpoint: sub.endpoint,
+        p256dh: raw.keys?.p256dh || '',
+        auth: raw.keys?.auth || ''
+      })
+
+      ElMessage({message: t('pushEnabledMsg'), type: 'success', plain: true})
+    }
+  } catch (e) {
+    ElMessage({message: e?.message || t('pushFailed'), type: 'error', plain: true})
+  } finally {
+    pushLoading.value = false
+    loadPushState()
+  }
+}
 
 // ===== 容量清理 =====
 const cleanupShow = ref(false)
@@ -642,6 +733,7 @@ onMounted(loadStorage)
 onMounted(() => {
   loadTotpStatus()
   loadSessions()
+  loadPushState()
 })
 watch(() => accountStore.currentAccountId, loadStorage)
 

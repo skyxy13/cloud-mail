@@ -152,14 +152,16 @@ app.use('*', async (c, next) => {
 		const meta = authInfo.sessions[token];
 		const nowIso = dayjs().toISOString();
 
-		// 只在缺设备信息时写 KV，避免每个请求都写
-		if (!meta || !meta.browser) {
-			const ua = reqUtils.getUserAgent(c);
+		// 缺设备信息时补一次；否则最多每 10 分钟刷新一次 last，避免每个请求都写 KV
+		const stale = !meta || !meta.last || (Date.now() - Date.parse(meta.last) > 10 * 60 * 1000);
+
+		if (!meta || !meta.browser || stale) {
+			const ua = meta && meta.browser ? null : reqUtils.getUserAgent(c);
 			authInfo.sessions[token] = {
-				ip: reqUtils.getIp(c),
-				device: ua.device || '',
-				browser: ua.browser || '',
-				os: ua.os || '',
+				ip: (meta && meta.ip) || reqUtils.getIp(c),
+				device: ua ? ua.device : (meta.device || ''),
+				browser: ua ? ua.browser : (meta.browser || ''),
+				os: ua ? ua.os : (meta.os || ''),
 				time: (meta && meta.time) || authInfo.refreshTime || nowIso,
 				last: nowIso
 			};
