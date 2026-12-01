@@ -84,6 +84,26 @@ describe('mail tools', () => {
 		expect(list.filter(item => Number(item.isDefault) === 1).map(item => item.signatureId)).toEqual([next.signatureId]);
 	});
 
+	it('域名默认签名互不影响，其他域名回退全局默认（不再被误清空）', async () => {
+		// 清理上一用例留下的签名
+		const old = await mailToolsService.signatureList(c, userA.userId);
+		for (const item of old) {
+			await mailToolsService.signatureDelete(c, {signatureId: item.signatureId}, userA.userId);
+		}
+
+		const globalDef = await mailToolsService.signatureAdd(c, {name: '全局默认', content: '<p>G</p>', isDefault: 1, domain: ''}, userA.userId);
+		const e2Def = await mailToolsService.signatureAdd(c, {name: 'e2 默认', content: '<p>E2</p>', isDefault: 1, domain: 'example2.com'}, userA.userId);
+
+		// 两个域名各自保留自己的默认
+		const list = await mailToolsService.signatureList(c, userA.userId);
+		expect(Number(list.find(item => item.signatureId === globalDef.signatureId).isDefault)).toBe(1);
+		expect(Number(list.find(item => item.signatureId === e2Def.signatureId).isDefault)).toBe(1);
+
+		// example2.com 用自己的，example.com 回退全局默认（修复前会错用 example2 的签名）
+		expect((await mailToolsService.signatureFor(c, userA.userId, 'me@example2.com')).signatureId).toBe(e2Def.signatureId);
+		expect((await mailToolsService.signatureFor(c, userA.userId, 'me@example.com')).signatureId).toBe(globalDef.signatureId);
+	});
+
 	it('imports, lists and exports contacts', async () => {
 		const result = await mailToolsService.contactImport(c, {
 			content: '张三,zhangsan@example.com,同事\nzhangsan@example.com\n李四,lisi@example.com'

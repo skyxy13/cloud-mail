@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, like, or } from 'drizzle-orm';
+import { and, asc, desc, eq, like, ne, or } from 'drizzle-orm';
 import orm from '../entity/orm';
 import emailTemplate from '../entity/email-template';
 import emailSignature from '../entity/email-signature';
@@ -61,18 +61,33 @@ const mailToolsService = {
 			.all();
 	},
 
-	// 写信时按发件域名取签名：优先域名匹配，其次默认签名
+	// 写信时按发件域名取签名：
+	// ① 该域名下默认签名 ② 全局默认（domain 为空）③ 该域名下任意签名 ④ 任意默认签名
 	async signatureFor(c, userId, accountEmail) {
-		const domain = emailUtils.getDomain(accountEmail || '');
+		const domain = String(emailUtils.getDomain(accountEmail || '') || '').toLowerCase();
 		const rows = await orm(c).select().from(emailSignature)
 			.where(eq(emailSignature.userId, userId)).all();
 
 		if (rows.length === 0) return null;
 
-		const byDomain = rows.find(item => item.domain && item.domain.toLowerCase() === domain);
-		if (byDomain) return byDomain;
+		const isDefault = (item) => Number(item.isDefault) === 1;
+		const sameDomain = (item) => item.domain && item.domain.toLowerCase() === domain;
 
-		return rows.find(item => Number(item.isDefault) === 1) || null;
+		// 绑定了发件域名的签名优先（同域多个时取默认的那个）；
+		// 其次全局默认签名（domain 为空）；最后任意默认签名。
+		const domainRows = rows.filter(sameDomain);
+		return domainRows.find(isDefault)
+			|| domainRows[0]
+			|| rows.find(item => !item.domain && isDefault(item))
+			|| rows.find(isDefault)
+			|| null;
+	},
+
+	// 清空「同域名范围」内的默认标记（不同域名各自可以有默认签名）
+	async clearSignatureDefault(c, userId, domain, exceptId = null) {
+		const conditions = [eq(emailSignature.userId, userId), eq(emailSignature.domain, domain || '')];
+		if (exceptId) conditions.push(ne(emailSignature.signatureId, exceptId));
+		await orm(c).update(emailSignature).set({isDefault: 0}).where(and(...conditions)).run();
 	},
 
 	async signatureAdd(c, params, userId) {
@@ -80,15 +95,18 @@ const mailToolsService = {
 		if (!name) throw new BizError(t('signatureNameEmpty'));
 
 		const isDefault = Number(params.isDefault) === 1 ? 1 : 0;
+		const domain = String(params.domain || '').trim().toLowerCase().slice(0, 100);
+
+		// 只有「同一发件域名范围」内的默认会被替换，不同域名各自可以有默认签名
 		if (isDefault) {
-			await orm(c).update(emailSignature).set({isDefault: 0}).where(eq(emailSignature.userId, userId)).run();
+			await this.clearSignatureDefault(c, userId, domain);
 		}
 
 		return orm(c).insert(emailSignature).values({
 			userId,
 			name: name.slice(0, 50),
 			content: String(params.content || '').slice(0, 20000),
-			domain: String(params.domain || '').trim().toLowerCase().slice(0, 100),
+			domain,
 			isDefault
 		}).returning().get();
 	},
@@ -99,14 +117,16 @@ const mailToolsService = {
 		if (!row) throw new BizError(t('signatureNotExist'));
 
 		const isDefault = params.isDefault === undefined ? row.isDefault : (Number(params.isDefault) === 1 ? 1 : 0);
-		if (isDefault && !row.isDefault) {
-			await orm(c).update(emailSignature).set({isDefault: 0}).where(eq(emailSignature.userId, userId)).run();
+		const nextDomain = params.domain === undefined ? row.domain : String(params.domain || '').trim().toLowerCase().slice(0, 100);
+
+		if (isDefault) {
+			await this.clearSignatureDefault(c, userId, nextDomain, row.signatureId);
 		}
 
 		const data = {
 			name: params.name === undefined ? row.name : String(params.name || '').trim().slice(0, 50) || row.name,
 			content: params.content === undefined ? row.content : String(params.content || '').slice(0, 20000),
-			domain: params.domain === undefined ? row.domain : String(params.domain || '').trim().toLowerCase().slice(0, 100),
+			domain: nextDomain,
 			isDefault
 		};
 
