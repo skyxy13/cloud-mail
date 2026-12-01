@@ -12,6 +12,9 @@ import scheduleService from './service/schedule-service';
 import attService from './service/att-service';
 import sendTaskService from './service/send-task-service';
 import alertService from './service/alert-service';
+import { dbInit } from './init/init';
+import constant from './const/constant';
+import KvConst from './const/kv-const';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
 export default {
 	 async fetch(req, env, ctx) {
@@ -49,6 +52,24 @@ export default {
 	},
 	email: email,
 	async scheduled(c, env, ctx) {
+		// 部署了比数据库结构更新的代码时，这里兜底把迁移补上（幂等、纯新增），
+		// 这样升级不再依赖「管理员登录一次」或手工访问 /init
+		try {
+			const cachedSetting = await env.kv.get(KvConst.SETTING, { type: 'json' });
+			if (!cachedSetting || cachedSetting.dbVersion !== constant.DB_VERSION) {
+				const cronContext = {
+					env,
+					req: { param: () => env.jwt_secret, header: () => undefined, text: async () => '' },
+					get: () => undefined,
+					set: () => {}
+				};
+				await dbInit.migrate(cronContext);
+				console.log('cron auto migrate done: ' + (cachedSetting?.dbVersion || 'unknown') + ' -> ' + constant.DB_VERSION);
+			}
+		} catch (e) {
+			console.warn('cron auto migrate failed: ' + (e?.message || e));
+		}
+
 		// 付费 plan 可配 */5 精确扫描；免费 plan cron 最小间隔 1 小时，
 		// 分钟级精度由 Durable Object alarm 负责，小时任务里再做一次兜底
 		if (c.cron === '*/5 * * * *') {
