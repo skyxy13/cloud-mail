@@ -182,6 +182,8 @@ const sendTaskService = {
 					await orm(c).update(sendTask).set({
 						payload: JSON.stringify(nextPayload),
 						status: STATUS.PENDING,
+						// 这一批成功了，把失败计数清零：只有「连续失败」才放弃
+						attempts: 0,
 						error: '',
 						nextTime,
 						updateTime: sql`CURRENT_TIMESTAMP`
