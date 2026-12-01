@@ -111,6 +111,25 @@ describe('domain stat', () => {
 		await orm(ctx).update(role).set({ accountCount: roleRow.accountCount }).where(eq(role.roleId, roleRow.roleId)).run();
 	});
 
+	it('管理员可跨用户搜索邮箱（代发用）', async () => {
+		const c = makeContext();
+		const other = await orm(c).insert(user).values({
+			email: 'other-user@example.com', password: 'x', salt: 's', type: 1
+		}).returning().get();
+		await orm(c).insert(account).values({
+			email: 'target-box@example.com', name: 'target', userId: other.userId,
+			status: 0, allReceive: 0, sort: 0, isDel: 0
+		}).run();
+
+		const found = await accountService.adminSearchAccounts(c, {keyword: 'target-box', size: 10});
+		expect(found.length).toBe(1);
+		expect(found[0].email).toBe('target-box@example.com');
+		expect(found[0].userEmail).toBe('other-user@example.com');
+
+		const none = await accountService.adminSearchAccounts(c, {keyword: 'not-exist-xyz', size: 10});
+		expect(none.length).toBe(0);
+	});
+
 	it('按域名限制邮箱数量：超过角色配置的域名上限时不允许添加', async () => {
 		const c = makeContext();
 		const roleRow = await orm(c).insert(role).values({

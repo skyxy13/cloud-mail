@@ -7,8 +7,16 @@
             <Icon icon="hugeicons:quill-write-01" width="28" height="28"/>
           </span>
           <span class="sender">{{ $t('sender') }}:</span>
-          <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <el-select v-if="isSuperAdmin" v-model="form.accountId" filterable remote clearable
+                     :remote-method="searchSender" :loading="senderLoading" class="sender-select"
+                     :placeholder="$t('sendAsOther')" @change="switchSender">
+            <el-option v-for="item in senderOptions" :key="item.accountId" :value="item.accountId"
+                       :label="senderLabel(item)"/>
+          </el-select>
+          <template v-else>
+            <span class="sender-name">{{ form.name }}</span>
+            <span class="send-email"><{{ form.sendEmail }}></span>
+          </template>
         </div>
         <div @click="close" style="cursor: pointer;">
           <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
@@ -213,6 +221,7 @@ import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {formatBytes} from "@/utils/file-utils.js";
 import {contactList, signatureFor, templateList} from "@/request/mail-tools.js";
+import {adminAllAccounts} from "@/request/account.js";
 import {attUpload} from "@/request/att.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
@@ -873,6 +882,36 @@ function formatImage(content) {
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
+// ===== 管理员代发：选择任意发件邮箱 =====
+const isSuperAdmin = computed(() => (userStore.user?.permKeys || []).includes('*'))
+const senderOptions = ref([])
+const senderLoading = ref(false)
+
+// 邮箱 +（属于别人的邮箱才标注归属）
+function senderLabel(item) {
+  const owned = item.userEmail && item.userEmail !== item.email
+  return owned ? item.email + ' · ' + item.userEmail : item.email
+}
+
+function searchSender(keyword) {
+  senderLoading.value = true
+  adminAllAccounts(keyword || '', 30).then(list => {
+    senderOptions.value = list || []
+  }).catch(() => {}).finally(() => {
+    senderLoading.value = false
+  })
+}
+
+function switchSender(accountId) {
+  const target = senderOptions.value.find(item => item.accountId === accountId)
+  if (!target) return
+  form.accountId = target.accountId
+  form.sendEmail = target.email
+  form.name = target.name || ''
+  // 换发件人后按新域名补对应签名
+  appendSignature()
+}
+
 // ===== 模板 / 签名 / 通讯录 =====
 const templates = ref([])
 
@@ -1236,7 +1275,12 @@ function close() {
         display: grid;
         grid-template-columns: auto auto 1fr auto;
 
-        .att-add {
+        .sender-select {
+  width: 260px;
+  margin: 0 6px;
+}
+
+.att-add {
           cursor: pointer;
         }
 

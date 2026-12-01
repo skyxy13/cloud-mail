@@ -4,6 +4,8 @@ import result from '../model/result';
 import userContext from '../security/user-context';
 import settingService from '../service/setting-service';
 import storageService from '../service/storage-service';
+import BizError from '../error/biz-error';
+import { t } from '../i18n/i18n';
 
 app.get('/account/list', async (c) => {
 	const list = await accountService.list(c, c.req.query(), userContext.getUserId(c));
@@ -11,6 +13,21 @@ app.get('/account/list', async (c) => {
 });
 
 // 当前邮箱的存储用量（容量上限在系统设置里配，默认 100MB）
+// 管理员代发：列出系统内任意邮箱（用于写信页选择发件人）
+app.get('/account/admin/all', async (c) => {
+	const user = userContext.getUser(c);
+	if (!user || user.email !== c.env.admin) {
+		throw new BizError(t('onlyAdminAllowed'), 403);
+	}
+
+	const { keyword = '', size = 30 } = c.req.query();
+	const list = await accountService.adminSearchAccounts(c, {
+		keyword: String(keyword).trim(),
+		size: Number(size) || 30
+	});
+	return c.json(result.ok(list));
+});
+
 // 容量清理：占用最大的邮件列表
 app.get('/account/storage/top', async (c) => {
 	const { accountId, size } = c.req.query();

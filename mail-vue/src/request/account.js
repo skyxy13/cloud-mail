@@ -20,6 +20,11 @@ export function accountSetAllReceive(accountId) {
     return http.put('/account/setAllReceive', {accountId})
 }
 
+// 管理员代发：搜索系统内任意邮箱
+export function adminAllAccounts(keyword = '', size = 30) {
+    return http.get('/account/admin/all', {params: {keyword, size}, noMsg: true})
+}
+
 // 容量清理：占用最大的邮件
 export function accountStorageTop(accountId, size = 20) {
     return http.get('/account/storage/top', {params: {accountId, size}})

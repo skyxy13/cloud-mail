@@ -135,6 +135,7 @@ const en = {
     queueRecipients: 'Recipients',
     queueProgress: 'Progress',
     queueEmpty: 'No send tasks',
+    sendAsOther: 'Send as another mailbox (admin)',
     insertTemplate: 'Insert template',
     noTemplates: 'No templates yet',
     manageTemplates: 'Manage templates',

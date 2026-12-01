@@ -135,6 +135,7 @@ const zh = {
     queueRecipients: '收件人',
     queueProgress: '进度',
     queueEmpty: '暂无发送任务',
+    sendAsOther: '以其他邮箱代发（管理员）',
     insertTemplate: '插入模板',
     noTemplates: '还没有模板',
     manageTemplates: '管理模板',

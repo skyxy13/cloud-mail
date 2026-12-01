@@ -5,7 +5,8 @@ import userService from './user-service';
 import emailService from './email-service';
 import orm from '../entity/orm';
 import account from '../entity/account';
-import { and, asc, eq, gt, inArray, count, sql, ne, or, lt, desc } from 'drizzle-orm';
+import user from '../entity/user';
+import { and, asc, eq, gt, inArray, count, sql, ne, or, lt, desc, like } from 'drizzle-orm';
 import {accountConst, isDel, settingConst} from '../const/entity-const';
 import settingService from './setting-service';
 import rateLimitService from './rate-limit-service';
@@ -255,6 +256,35 @@ const accountService = {
 			throw new BizError(t('usernameLengthLimit'));
 		}
 		await orm(c).update(account).set({name}).where(and(eq(account.userId, userId),eq(account.accountId, accountId))).run();
+	},
+
+	// 管理员代发：跨用户搜索可用邮箱（按地址或名字模糊匹配）
+	async adminSearchAccounts(c, params = {}) {
+		const keyword = String(params.keyword || '').trim();
+		const size = Math.min(Number(params.size) || 30, 100);
+
+		const conditions = [eq(account.isDel, isDel.NORMAL)];
+		if (keyword) {
+			conditions.push(or(
+				like(account.email, '%' + keyword + '%'),
+				like(account.name, '%' + keyword + '%')
+			));
+		}
+
+		const rows = await orm(c).select({
+			accountId: account.accountId,
+			email: account.email,
+			name: account.name,
+			userId: account.userId,
+			userEmail: user.email
+		}).from(account)
+			.leftJoin(user, eq(user.userId, account.userId))
+			.where(and(...conditions))
+			.orderBy(asc(account.accountId))
+			.limit(size)
+			.all();
+
+		return rows;
 	},
 
 	async allAccount(c, params) {
