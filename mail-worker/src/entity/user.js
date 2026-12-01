@@ -20,6 +20,8 @@ const user = sqliteTable('user', {
 	isDel: integer('is_del').default(0).notNull(),
 	// 两步验证（TOTP）：secret 为 base32，enabled=1 时登录需要验证码
 	totpSecret: text('totp_secret').notNull().default(''),
-	totpEnabled: integer('totp_enabled').notNull().default(0)
+	totpEnabled: integer('totp_enabled').notNull().default(0),
+	// 两步验证恢复码（哈希数组的 JSON 字符串）
+	recoveryCodes: text('recovery_codes').notNull().default('[]')
 });
 export default user

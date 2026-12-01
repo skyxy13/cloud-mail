@@ -3,9 +3,10 @@ import constant from '../const/constant';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
 import totpUtils from '../utils/totp-utils';
-import userService from './user-service';
 import cryptoUtils from '../utils/crypto-utils';
+import userService from './user-service';
 import userContext from '../security/user-context';
+import auditService from './audit-service';
 
 const authService = {
 
@@ -46,6 +47,7 @@ const authService = {
 		if (authInfo.sessions) delete authInfo.sessions[targetToken];
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+		await auditService.log(c, 'session:kick', String(targetToken || '').slice(0, 8));
 		return true;
 	},
 
@@ -63,6 +65,7 @@ const authService = {
 		}
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+		await auditService.log(c, 'session:kick-others', String(userId));
 		return true;
 	},
 
@@ -70,9 +73,10 @@ const authService = {
 
 	async totpStatus(c, userId) {
 		const userRow = await userService.selectById(c, userId);
+		const enabled = Number(userRow?.totpEnabled) === 1;
 		return {
-			enabled: Number(userRow?.totpEnabled) === 1,
-			secret: Number(userRow?.totpEnabled) === 1 ? '' : ''
+			enabled,
+			recoveryCodesLeft: enabled ? await this.recoveryCodeCount(c, userId) : 0
 		};
 	},
 
@@ -101,7 +105,80 @@ const authService = {
 		}
 
 		await userService.setTotp(c, userId, secret, 1);
+
+		// 同时生成一次性恢复码（手机丢失时用），明文只返回这一次
+		const codes = await this.regenerateRecoveryCodes(c, userId);
+		return { recoveryCodes: codes };
+	},
+
+	// 生成 10 个恢复码（形如 a1b2c3d4e5），库里只存 sha256
+	async regenerateRecoveryCodes(c, userId) {
+		const codes = [];
+		for (let i = 0; i < 10; i++) {
+			const bytes = crypto.getRandomValues(new Uint8Array(5));
+			codes.push([...bytes].map(b => b.toString(16).padStart(2, '0')).join(''));
+		}
+
+		const hashes = await Promise.all(codes.map(code => this.hashRecoveryCode(code)));
+		await userService.setRecoveryCodes(c, userId, JSON.stringify(hashes));
+
+		return codes;
+	},
+
+	// 恢复码本身是高熵随机串，直接存 SHA-256
+	async hashRecoveryCode(code) {
+		const data = new TextEncoder().encode(String(code).trim().toLowerCase());
+		const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+		return [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
+	},
+
+	// 用一个恢复码换取登录（用完即失效）
+	async consumeRecoveryCode(c, userId, code) {
+		const userRow = await userService.selectById(c, userId);
+		if (!userRow) return false;
+
+		let hashes = [];
+		try {
+			hashes = JSON.parse(userRow.recoveryCodes || '[]');
+		} catch (e) {
+			hashes = [];
+		}
+
+		const target = await this.hashRecoveryCode(code);
+		const index = hashes.indexOf(target);
+		if (index === -1) return false;
+
+		hashes.splice(index, 1);
+		await userService.setRecoveryCodes(c, userId, JSON.stringify(hashes));
 		return true;
+	},
+
+	async recoveryCodeCount(c, userId) {
+		const userRow = await userService.selectById(c, userId);
+		if (!userRow) return 0;
+		try {
+			return JSON.parse(userRow.recoveryCodes || '[]').length;
+		} catch (e) {
+			return 0;
+		}
+	},
+
+	async regenerateRecovery(c, params, userId) {
+		const userRow = await userService.selectById(c, userId);
+		if (!userRow) throw new BizError(t('notExistUser'));
+		if (Number(userRow.totpEnabled) !== 1) throw new BizError(t('totpNotEnabled'));
+
+		const passwordOk = params.password
+			? await cryptoUtils.verifyPassword(params.password, userRow.salt, userRow.password)
+			: false;
+		const codeOk = params.code ? await totpUtils.verify(userRow.totpSecret, params.code) : false;
+
+		if (!passwordOk && !codeOk) {
+			throw new BizError(t('totpDisableVerifyFail'));
+		}
+
+		const codes = await this.regenerateRecoveryCodes(c, userId);
+		return { recoveryCodes: codes };
 	},
 
 	async disableTotp(c, params, userId) {

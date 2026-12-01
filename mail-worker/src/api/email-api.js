@@ -2,6 +2,7 @@ import app from '../hono/hono';
 import emailService from '../service/email-service';
 import exportService from '../service/export-service';
 import rateLimitService from '../service/rate-limit-service';
+import auditService from '../service/audit-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
 import attService from '../service/att-service';
@@ -37,6 +38,7 @@ app.get('/email/export', async (c) => {
 	// 导出比较重，限制每个用户 10 分钟最多 3 次
 	await rateLimitService.check(c, 'email-export', String(userId), 3, 600);
 	const data = await exportService.toMbox(c, c.req.query(), userId);
+	await auditService.log(c, 'email:export', 'accountId=' + (c.req.query('accountId') || ''), {count: data.count});
 	const asciiName = 'mailbox.mbox';
 	return new Response(data.content, {
 		headers: {

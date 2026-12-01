@@ -4,6 +4,8 @@ const en = {
 	regDisabled: 'Sign up is disabled',
 	emptyEmail: 'Email cannot be empty',
 	emptyAccountId: 'accountId cannot be empty',
+	loginLocked: 'Too many failed attempts, please retry in {{minutes}} minutes',
+	totpNotEnabled: 'Two-factor authentication is not enabled',
 	pushSubscribeInvalid: 'Push subscription data is incomplete',
 	pushNewMailBody: 'You have a new email',
 	noSubject: '(no subject)',

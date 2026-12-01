@@ -37,6 +37,8 @@ describe('fts table config', () => {
 	it('records the migration in the registry', async () => {
 		const res = await env.db.prepare("select * from db_migration where name = 'v3_17DB'").all();
 		expect((res.results || []).length).toBe(1);
-		expect(constant.DB_VERSION).toBe('v3.17');
+		// 版本号跟随 constant，避免每次加迁移都要改断言
+		const row = await env.db.prepare("select version from db_migration where name = 'v3_17DB'").all();
+		expect(row.results?.[0]?.version).toBe(constant.DB_VERSION);
 	});
 });

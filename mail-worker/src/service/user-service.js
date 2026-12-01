@@ -325,6 +325,11 @@ const userService = {
 		await auditService.log(c, 'user:set-type', String(userId), { type, roleName: roleRow.name });
 	},
 
+	async setRecoveryCodes(c, userId, recoveryCodes) {
+		await orm(c).update(user).set({ recoveryCodes: recoveryCodes || '[]' })
+			.where(eq(user.userId, userId)).run();
+	},
+
 	async setTotp(c, userId, secret, enabled) {
 		await orm(c).update(user).set({
 			totpSecret: secret || '',

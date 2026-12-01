@@ -49,6 +49,21 @@ describe('rate limit', () => {
 		await expect(rateLimitService.check(c, 'test', identity, 1, 60)).rejects.toThrow(/Too many requests|操作过于频繁/);
 	});
 
+	it('滑动窗口：当前窗口打满后仍然限制，且能返回重试秒数', async () => {
+		const c = makeContext();
+		const identity = 'slide-' + Date.now();
+
+		for (let i = 0; i < 3; i++) {
+			const r = await rateLimitService.hitSliding(c, 'slide', identity, 3, 60);
+			expect(r.ok).toBe(true);
+		}
+
+		const blocked = await rateLimitService.hitSliding(c, 'slide', identity, 3, 60);
+		expect(blocked.ok).toBe(false);
+		expect(blocked.retryAfter).toBeGreaterThan(0);
+		expect(blocked.retryAfter).toBeLessThanOrEqual(60);
+	});
+
 	it('reads limits from env vars', async () => {
 		const c = makeContext({ send_rate_limit: '5', add_account_rate_limit: '2' });
 		expect(rateLimitService.limit(c, 'send_rate_limit', 30)).toBe(5);

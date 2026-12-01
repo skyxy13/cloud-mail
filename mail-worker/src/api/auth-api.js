@@ -35,6 +35,11 @@ app.post('/auth/totp/enable', async (c) => {
 	return c.json(result.ok());
 });
 
+app.post('/auth/totp/recovery/regenerate', async (c) => {
+	const data = await authService.regenerateRecovery(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
 app.post('/auth/totp/disable', async (c) => {
 	await authService.disableTotp(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());

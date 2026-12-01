@@ -111,6 +111,50 @@ describe('totp + sessions', () => {
 		expect(legacy[0].loginTime).toBe('');
 	});
 
+	it('生成恢复码并可用其中一个登录（用后失效）', async () => {
+		const c = makeContext();
+		const email = 'recovery-user@example.com';
+		await userService.add(c, {email, type: 1, password: 'secret123'});
+		const userRow = await userService.selectByEmail(c, email);
+
+		const setup = await authService.setupTotp(c, userRow.userId);
+		const keyBytes = totpUtils.base32Decode(setup.secret);
+		const code = await totpUtils.hotp(keyBytes, Math.floor(Date.now() / 1000 / 30));
+
+		const enabled = await authService.enableTotp(c, {secret: setup.secret, code}, userRow.userId);
+		expect(enabled.recoveryCodes.length).toBe(10);
+		expect((await authService.totpStatus(c, userRow.userId)).recoveryCodesLeft).toBe(10);
+
+		// 用恢复码登录
+		const recovery = enabled.recoveryCodes[0];
+		const result = await loginService.login(c, {email, password: 'secret123', totpCode: recovery});
+		expect(typeof result.token).toBe('string');
+		expect((await authService.totpStatus(c, userRow.userId)).recoveryCodesLeft).toBe(9);
+
+		// 同一个恢复码不能再用
+		await expect(loginService.login(c, {email, password: 'secret123', totpCode: recovery}))
+			.rejects.toThrow(/验证码|verification code/);
+
+		// 重新生成需要密码
+		await expect(authService.regenerateRecovery(c, {password: 'wrong'}, userRow.userId)).rejects.toThrow();
+		const regenerated = await authService.regenerateRecovery(c, {password: 'secret123'}, userRow.userId);
+		expect(regenerated.recoveryCodes.length).toBe(10);
+	});
+
+	it('连续密码错误会锁定账号', async () => {
+		const c = makeContext();
+		const email = 'lock-user@example.com';
+		await userService.add(c, {email, type: 1, password: 'secret123'});
+
+		for (let i = 0; i < 5; i++) {
+			await expect(loginService.login(c, {email, password: 'bad-' + i})).rejects.toThrow();
+		}
+
+		// 第 6 次即使密码正确也要被锁
+		await expect(loginService.login(c, {email, password: 'secret123'}))
+			.rejects.toThrow(/次数过多|too many/i);
+	});
+
 	it('lists sessions and kicks others', async () => {
 		const store = new Map();
 		const c = makeContext(store);

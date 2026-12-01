@@ -6,7 +6,7 @@ import constant from '../const/constant';
 const migrations = [
 	'intDB', 'v2_3DB', 'v2_4DB', 'v2_5DB', 'v2_6DB', 'v2_7DB', 'v2_8DB',
 	'v3_0DB', 'v3_1DB', 'v3_2DB', 'v3_3DB', 'v3_4DB', 'v3_5DB', 'v3_6DB',
-	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB', 'v3_16DB', 'v3_17DB'
+	'v3_7DB', 'v3_8DB', 'v3_9DB', 'v3_10DB', 'v3_11DB', 'v3_12DB', 'v3_13DB', 'v3_14DB', 'v3_15DB', 'v3_16DB', 'v3_17DB', 'v3_18DB'
 ];
 
 const dbInit = {
@@ -43,6 +43,7 @@ const dbInit = {
 		await this.v3_15DB(c);
 		await this.v3_16DB(c);
 		await this.v3_17DB(c);
+		await this.v3_18DB(c);
 		await userService.initAdmin(c);
 		await this.recordMigrations(c);
 		await settingService.refresh(c);
@@ -59,6 +60,86 @@ const dbInit = {
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
 		}
+	},
+
+	// v3_18：模板 / 签名 / 通讯录 / 收信规则 / 对外 API Key / 恢复码 / 告警配置
+	async v3_18DB(c) {
+		const statements = [
+			`CREATE TABLE IF NOT EXISTS email_template (
+				template_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				subject TEXT NOT NULL DEFAULT '',
+				content TEXT NOT NULL DEFAULT '',
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_email_template_user ON email_template(user_id)`,
+			`CREATE TABLE IF NOT EXISTS email_signature (
+				signature_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				content TEXT NOT NULL DEFAULT '',
+				domain TEXT NOT NULL DEFAULT '',
+				is_default INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_email_signature_user ON email_signature(user_id)`,
+			`CREATE TABLE IF NOT EXISTS contact (
+				contact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				email TEXT NOT NULL DEFAULT '',
+				group_name TEXT NOT NULL DEFAULT '',
+				remark TEXT NOT NULL DEFAULT '',
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_contact_user ON contact(user_id, email)`,
+			`CREATE TABLE IF NOT EXISTS email_rule (
+				rule_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				enabled INTEGER NOT NULL DEFAULT 1,
+				conditions TEXT NOT NULL DEFAULT '{}',
+				actions TEXT NOT NULL DEFAULT '{}',
+				sort INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_email_rule_user ON email_rule(user_id)`,
+			`CREATE TABLE IF NOT EXISTS api_key (
+				key_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				name TEXT NOT NULL DEFAULT '',
+				key_prefix TEXT NOT NULL DEFAULT '',
+				key_hash TEXT NOT NULL DEFAULT '',
+				domain TEXT NOT NULL DEFAULT '',
+				daily_limit INTEGER NOT NULL DEFAULT 0,
+				used_today INTEGER NOT NULL DEFAULT 0,
+				used_day TEXT NOT NULL DEFAULT '',
+				enabled INTEGER NOT NULL DEFAULT 1,
+				last_used DATETIME,
+				create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_api_key_hash ON api_key(key_hash)`
+		];
+		await c.env.db.batch(statements.map(sql => c.env.db.prepare(sql)));
+
+		for (const sql of [
+			`ALTER TABLE user ADD COLUMN recovery_codes TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE setting ADD COLUMN alert_webhook TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN alert_config TEXT NOT NULL DEFAULT '{}'`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		// 对外 API Key 的权限项
+		await c.env.db.batch([
+			c.env.db.prepare(`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (113, '接口密钥', NULL, 0, 1, 8)`),
+			c.env.db.prepare(`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES (114, '密钥管理', 'apikey:query', 113, 2, 0)`)
+		]);
 	},
 
 	// v3_17：重建全文索引表。v3_16 早期版本建的是 contentless + unicode61，

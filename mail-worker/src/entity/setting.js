@@ -38,6 +38,9 @@ export const setting = sqliteTable('setting', {
 	domainDailyQuota: text('domain_daily_quota').default("{}").notNull(),
 	// 单个邮箱的存储容量上限（MB，0 表示不限），按该邮箱的附件占用统计
 	accountStorageLimit: integer('account_storage_limit').default(100).notNull(),
+	// 告警：Webhook 地址与阈值配置（JSON）
+	alertWebhook: text('alert_webhook').notNull().default(''),
+	alertConfig: text('alert_config').notNull().default('{}'),
 	noticeTitle: text('notice_title').default('').notNull(),
 	noticeContent: text('notice_content').default('').notNull(),
 	noticeType: text('notice_type').default('').notNull(),

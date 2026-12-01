@@ -101,6 +101,13 @@
           <el-button v-else size="small" @click="disableTotpShow = true">{{ $t('totpDisableBtn') }}</el-button>
         </div>
       </div>
+      <div class="item setting-row" v-if="totp.enabled">
+        <div>{{ $t('recoveryCodesTitle') }}</div>
+        <div class="totp-cell">
+          <span class="totp-status">{{ $t('recoveryCodesLeft', {count: totp.recoveryCodesLeft}) }}</span>
+          <el-button size="small" @click="regenRecoveryShow = true">{{ $t('recoveryRegenerate') }}</el-button>
+        </div>
+      </div>
       <div class="totp-desc">{{ $t('totpDesc') }}</div>
 
       <div class="item setting-row">
@@ -145,6 +152,26 @@
       <template #footer>
         <el-button @click="totpSetupShow = false">{{ $t('cancel') }}</el-button>
         <el-button type="primary" :loading="totpLoading" @click="enableTotp">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="recoveryShow" :title="$t('recoveryCodesTitle')" width="460px">
+      <div class="totp-setup-desc">{{ $t('recoveryCodesDesc') }}</div>
+      <div class="recovery-grid">
+        <span class="recovery-code" v-for="code in recoveryCodes" :key="code">{{ code }}</span>
+      </div>
+      <template #footer>
+        <el-button @click="copyRecovery">{{ $t('copy') }}</el-button>
+        <el-button type="primary" @click="recoveryShow = false">{{ $t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="regenRecoveryShow" :title="$t('recoveryRegenerate')" width="380px">
+      <div class="totp-setup-desc">{{ $t('recoveryRegenerateDesc') }}</div>
+      <el-input v-model="regenForm.password" type="password" :placeholder="$t('totpOrPassword')" class="totp-disable-input"/>
+      <template #footer>
+        <el-button @click="regenRecoveryShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="totpLoading" @click="regenRecovery">{{ $t('confirm') }}</el-button>
       </template>
     </el-dialog>
 
@@ -254,6 +281,7 @@ import {
   sessionList,
   totpDisable,
   totpEnable as requestTotpEnable,
+  totpRegenerateRecovery,
   totpSetup,
   totpStatus
 } from "@/request/auth.js";
@@ -413,7 +441,11 @@ function removeOne(row) {
 }
 
 // ===== 两步验证 =====
-const totp = reactive({enabled: false})
+const totp = reactive({enabled: false, recoveryCodesLeft: 0})
+const recoveryShow = ref(false)
+const regenRecoveryShow = ref(false)
+const recoveryCodes = ref([])
+const regenForm = reactive({password: ''})
 const totpSetupShow = ref(false)
 const disableTotpShow = ref(false)
 const totpLoading = ref(false)
@@ -442,6 +474,7 @@ function formatDeviceTime(value) {
 function loadTotpStatus() {
   totpStatus().then(data => {
     totp.enabled = !!data?.enabled
+    totp.recoveryCodesLeft = data?.recoveryCodesLeft || 0
   }).catch(() => {})
 }
 
@@ -460,9 +493,14 @@ function startTotp() {
 function enableTotp() {
   if (!totpForm.code) return
   totpLoading.value = true
-  requestTotpEnable(totpForm.secret, totpForm.code).then(() => {
+  requestTotpEnable(totpForm.secret, totpForm.code).then(data => {
     ElMessage({message: t('totpEnabledMsg'), type: 'success', plain: true})
     totpSetupShow.value = false
+    // 恢复码只返回这一次，务必备份
+    if (data?.recoveryCodes?.length) {
+      recoveryCodes.value = data.recoveryCodes
+      recoveryShow.value = true
+    }
     loadTotpStatus()
   }).catch(() => {}).finally(() => {
     totpLoading.value = false
@@ -479,6 +517,25 @@ function disableTotp() {
   }).catch(() => {}).finally(() => {
     totpLoading.value = false
   })
+}
+
+function regenRecovery() {
+  totpLoading.value = true
+  totpRegenerateRecovery({password: regenForm.password}).then(data => {
+    recoveryCodes.value = data?.recoveryCodes || []
+    recoveryShow.value = true
+    regenRecoveryShow.value = false
+    regenForm.password = ''
+    loadTotpStatus()
+  }).catch(() => {}).finally(() => {
+    totpLoading.value = false
+  })
+}
+
+function copyRecovery() {
+  navigator.clipboard.writeText(recoveryCodes.value.join('\n')).then(() => {
+    ElMessage({message: t('copySuccess'), type: 'success', plain: true})
+  }).catch(() => {})
 }
 
 function copySecret() {
@@ -929,6 +986,22 @@ watch(() => accountStore.currentAccountId, loadStorage)
     font-size: 13px;
     color: var(--el-text-color-secondary);
   }
+}
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.recovery-code {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  font-family: monospace;
+  font-size: 14px;
+  text-align: center;
 }
 
 .totp-setup-desc {

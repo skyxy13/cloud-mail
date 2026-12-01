@@ -44,7 +44,7 @@
           </el-input>
           <el-input v-model="form.password" :placeholder="$t('password')" type="password" autocomplete="off" @keyup.enter="submit">
           </el-input>
-          <el-input v-if="needTotp" v-model="form.totpCode" :placeholder="$t('totpCodePlaceholder')" maxlength="6"
+          <el-input v-if="needTotp" v-model="form.totpCode" :placeholder="$t('totpCodeOrRecovery')" maxlength="16"
                     autocomplete="one-time-code" @keyup.enter="submit">
           </el-input>
           <div id="login-turnstile">

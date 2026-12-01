@@ -4,6 +4,8 @@ const zh = {
 	regDisabled: '注册功能已关闭',
 	emptyEmail: '邮箱不能为空',
 	emptyAccountId: 'accountId不能为空',
+	loginLocked: '密码错误次数过多，请 {{minutes}} 分钟后再试',
+	totpNotEnabled: '当前未开启两步验证',
 	pushSubscribeInvalid: '推送订阅信息不完整',
 	pushNewMailBody: '你有一封新邮件',
 	noSubject: '（无主题）',

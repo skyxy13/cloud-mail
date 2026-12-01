@@ -14,6 +14,41 @@ const rateLimitService = {
 		return Math.floor(num);
 	},
 
+	// 滑动窗口：当前窗口 + 上一窗口计数按时间加权，减少固定窗口的边界突刺
+	async hitSliding(c, name, identity, limit, windowSeconds) {
+		if (!limit || limit <= 0 || !identity) return {ok: true, remaining: limit};
+
+		const nowMs = Date.now();
+		const now = Math.floor(nowMs / 1000);
+		const bucket = Math.floor(now / windowSeconds);
+		const elapsed = (nowMs % (windowSeconds * 1000)) / (windowSeconds * 1000);
+
+		const currentKey = 'rate:' + name + ':' + identity + ':' + bucket;
+		const prevKey = 'rate:' + name + ':' + identity + ':' + (bucket - 1);
+
+		const current = Number(await c.env.kv.get(currentKey)) || 0;
+		const previous = Number(await c.env.kv.get(prevKey)) || 0;
+
+		// 上一窗口的权重随时间线性衰减
+		const weighted = previous * (1 - elapsed) + current;
+		const retryAfter = Math.max(1, Math.ceil(windowSeconds * (1 - elapsed)));
+
+		if (weighted >= limit) {
+			return {ok: false, current, retryAfter};
+		}
+
+		await c.env.kv.put(currentKey, String(current + 1), {expirationTtl: Math.max(windowSeconds * 2, 60)});
+		return {ok: true, current: current + 1, remaining: Math.max(0, Math.floor(limit - weighted - 1))};
+	},
+
+	async checkSliding(c, name, identity, limit, windowSeconds) {
+		const result = await this.hitSliding(c, name, identity, limit, windowSeconds);
+		if (!result.ok) {
+			throw new BizError(t('rateLimited', {seconds: result.retryAfter}), 429);
+		}
+		return result;
+	},
+
 	async hit(c, name, identity, limit, windowSeconds) {
 		if (!limit || limit <= 0 || !identity) return { ok: true, remaining: limit };
 
@@ -46,10 +81,10 @@ const rateLimitService = {
 		const perUser = this.limit(c, 'send_rate_limit_user', 120);
 
 		if (perAccount > 0) {
-			await this.check(c, 'send-account', String(accountEmail || '').toLowerCase(), perAccount, 60);
+			await this.checkSliding(c, 'send-account', String(accountEmail || '').toLowerCase(), perAccount, 60);
 		}
 		if (perUser > 0) {
-			await this.check(c, 'send-user', String(userId), perUser, 60);
+			await this.checkSliding(c, 'send-user', String(userId), perUser, 60);
 		}
 	},
 
@@ -62,7 +97,7 @@ const rateLimitService = {
 	// 登录：按 账号+IP，5 分钟内最多 N 次（防爆破）
 	async checkLogin(c, email, ip) {
 		const limit = this.limit(c, 'login_rate_limit', 10);
-		await this.check(c, 'login', String(email || '').toLowerCase() + '|' + (ip || '-'), limit, 300);
+		await this.checkSliding(c, 'login', String(email || '').toLowerCase() + '|' + (ip || '-'), limit, 300);
 	},
 
 	// 注册：按 IP 每小时 N 次

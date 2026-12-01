@@ -26,6 +26,10 @@ export function totpEnable(secret, code) {
     return http.post('/auth/totp/enable', {secret, code})
 }
 
+export function totpRegenerateRecovery(data) {
+    return http.post('/auth/totp/recovery/regenerate', data)
+}
+
 export function totpDisable(data) {
     return http.post('/auth/totp/disable', data)
 }

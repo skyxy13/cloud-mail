@@ -21,6 +21,9 @@ import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
 import rateLimitService from './rate-limit-service';
 import reqUtils from '../utils/req-utils';
+import authService from './auth-service';
+import pushService from './push-service';
+import auditService from './audit-service';
 import totpUtils from '../utils/totp-utils';
 
 const loginService = {
@@ -229,6 +232,54 @@ const loginService = {
 		return { type: regKeyRow.roleId, regKeyId: regKeyRow.regKeyId };
 	},
 
+	// 记录密码错误次数，达到阈值后锁定 15 分钟
+	async recordLoginFail(c, email) {
+		const key = 'login_fail:' + String(email || '').toLowerCase();
+		const current = Number(await c.env.kv.get(key)) || 0;
+		const next = current + 1;
+		const limit = Number(c.env.login_fail_limit) > 0 ? Number(c.env.login_fail_limit) : 5;
+
+		await c.env.kv.put(key, String(next), {expirationTtl: 15 * 60});
+
+		if (next >= limit) {
+			await c.env.kv.put('login_lock:' + String(email || '').toLowerCase(),
+				String(Date.now() + 15 * 60 * 1000), {expirationTtl: 16 * 60});
+		}
+	},
+
+	// 新设备/新 IP 登录提醒：推送 + （可选）邮件；同一设备指纹只提醒一次
+	async checkNewDevice(c, userRow) {
+		const ua = reqUtils.getUserAgent(c);
+		const ip = this.clientIp(c);
+		const fingerprint = [ua.browser || '-', ua.os || '-', (ip || '').split('.').slice(0, 3).join('.')].join('|');
+		const key = 'login_device:' + userRow.userId;
+
+		const known = await c.env.kv.get(key, {type: 'json'});
+		const list = Array.isArray(known) ? known : [];
+
+		if (list.includes(fingerprint)) {
+			return false;
+		}
+
+		list.push(fingerprint);
+		await c.env.kv.put(key, JSON.stringify(list.slice(-50)), {expirationTtl: 365 * 24 * 60 * 60});
+
+		// 首次登录（只有 1 个设备）不用提醒
+		if (list.length <= 1) return false;
+
+		const time = dayjs().format('YYYY-MM-DD HH:mm:ss');
+		await pushService.notify(c, userRow.userId, {
+			title: '新设备登录提醒',
+			body: (ua.browser || '未知浏览器') + ' · ' + (ua.os || '未知系统') + ' · ' + ip + ' · ' + time,
+			url: '/settings',
+			tag: 'login-alert'
+		}).catch(() => 0);
+
+		await auditService.log(c, 'login:new-device', userRow.email, {browser: ua.browser, os: ua.os, ip});
+
+		return true;
+	},
+
 	// Cloudflare 下取真实客户端 IP
 	clientIp(c) {
 		return c.req.header('cf-connecting-ip')
@@ -270,7 +321,20 @@ const loginService = {
 			throw new BizError(t('isBanUser'));
 		}
 
+		// 连续失败锁定：同一账号失败 N 次后锁一段时间，避免被慢慢试密码
+		const lockKey = 'login_lock:' + String(email).toLowerCase();
+		if (!noVerifyPwd) {
+			const locked = await c.env.kv.get(lockKey);
+			if (locked) {
+				const left = Math.max(1, Math.ceil((Number(locked) - Date.now()) / 60000));
+				await auditService.log(c, 'login:locked', String(email), {minutes: left});
+				throw new BizError(t('loginLocked', {minutes: left}), 403);
+			}
+		}
+
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password) && !noVerifyPwd) {
+			await this.recordLoginFail(c, email);
+			await auditService.log(c, 'login:fail', String(email), {reason: 'password'});
 			throw new BizError(t('IncorrectPwd'));
 		}
 
@@ -283,8 +347,19 @@ const loginService = {
 				return { needTotp: true };
 			}
 
-			if (!await totpUtils.verify(userRow.totpSecret, totpCode)) {
+			const okTotp = await totpUtils.verify(userRow.totpSecret, totpCode);
+			// 6 位以外的输入当作恢复码：验证通过后即作废
+			const okRecovery = !okTotp && totpCode.length > 6
+				? await authService.consumeRecoveryCode(c, userRow.userId, totpCode)
+				: false;
+
+			if (!okTotp && !okRecovery) {
+				await auditService.log(c, 'login:totp-fail', String(email));
 				throw new BizError(t('totpCodeInvalid'), 401);
+			}
+
+			if (okRecovery) {
+				await auditService.log(c, 'login:recovery-code', String(email));
 			}
 		}
 
@@ -328,6 +403,17 @@ const loginService = {
 		};
 
 		await userService.updateUserInfo(c, userRow.userId);
+
+		// 登录成功：清掉失败计数
+		if (!noVerifyPwd) {
+			await c.env.kv.delete('login_lock:' + String(email).toLowerCase());
+			await c.env.kv.delete('login_fail:' + String(email).toLowerCase());
+		}
+
+		// 新设备登录提醒（同设备不重复打扰）
+		await this.checkNewDevice(c, userRow).catch(e => console.warn('new device check failed: ' + (e?.message || e)));
+
+		await auditService.log(c, 'login:success', String(email), {device: reqUtils.getUserAgent(c).browser});
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userRow.userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 		return { token: jwt };
