@@ -6,6 +6,7 @@ import BizError from '../error/biz-error';
 import { toUtc } from '../utils/date-uitil';
 import userService from './user-service';
 import { t } from '../i18n/i18n.js';
+import auditService from './audit-service';
 
 const regKeyService = {
 
@@ -43,17 +44,21 @@ const regKeyService = {
 		expireTime = expireUtc.format('YYYY-MM-DD HH:mm:ss')
 
 		await orm(c).insert(regKey).values({code,roleId,count,userId,expireTime}).run();
+
+		await auditService.log(c, 'regkey:add', code, {roleId, count, expireTime});
 	},
 
 	async delete(c, params) {
 		let {regKeyIds} = params;
 		regKeyIds = regKeyIds.split(',').map(id => Number(id));
 		await orm(c).delete(regKey).where(inArray(regKey.regKeyId,regKeyIds)).run();
+		await auditService.log(c, 'regkey:delete', regKeyIds.join(','));
 	},
 
 	async clearNotUse(c) {
 		const now = toUtc().format('YYYY-MM-DD HH:mm:ss')
 		await orm(c).delete(regKey).where(or(eq(regKey.count, 0), sql`datetime(${regKey.expireTime}) <= datetime(${now})`)).run();
+		await auditService.log(c, 'regkey:clear', 'unused');
 	},
 
 	selectByCode(c, code) {

@@ -4,6 +4,7 @@ const zh = {
 	regDisabled: '注册功能已关闭',
 	emptyEmail: '邮箱不能为空',
 	emptyAccountId: 'accountId不能为空',
+	rateLimited: '操作过于频繁，请 {{seconds}} 秒后再试',
 	resendOnlySent: '只有已发送的邮件可以重发',
 	noUserEmail: '无权操作该邮件',
 	notExistEmail: '邮件不存在',

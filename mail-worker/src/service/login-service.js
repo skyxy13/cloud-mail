@@ -19,6 +19,7 @@ import dayjs from 'dayjs';
 import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
+import rateLimitService from './rate-limit-service';
 
 const loginService = {
 
@@ -35,6 +36,11 @@ const loginService = {
 
 		if (register === settingConst.register.CLOSE) {
 			throw new BizError(t('regDisabled'));
+		}
+
+		// 注册限流：同一 IP 每小时最多 N 次
+		if (!oauth) {
+			await rateLimitService.checkRegister(c, this.clientIp(c));
 		}
 
 		if (!verifyUtils.isEmail(email)) {
@@ -221,6 +227,14 @@ const loginService = {
 		return { type: regKeyRow.roleId, regKeyId: regKeyRow.regKeyId };
 	},
 
+	// Cloudflare 下取真实客户端 IP
+	clientIp(c) {
+		return c.req.header('cf-connecting-ip')
+			|| c.req.header('x-real-ip')
+			|| (c.req.header('x-forwarded-for') || '').split(',')[0].trim()
+			|| '-';
+	},
+
 	async login(c, params, noVerifyPwd = false) {
 
 		const { email, password, token } = params;
@@ -230,6 +244,9 @@ const loginService = {
 		}
 
 		if (!noVerifyPwd) {
+			// 登录限流：同一账号 + IP 5 分钟内最多 N 次，防密码爆破
+			await rateLimitService.checkLogin(c, email, this.clientIp(c));
+
 			const { loginVerify, loginVerifyCount = 1 } = await settingService.query(c);
 			if (loginVerify === settingConst.loginVerify.OPEN ||
 				(loginVerify === settingConst.loginVerify.COUNT && !await verifyRecordService.consumeLoginAttempt(c, loginVerifyCount))) {

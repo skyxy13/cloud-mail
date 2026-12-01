@@ -24,4 +24,5 @@ import '../api/draft-api'
 import '../api/schedule-api'
 import '../api/suppression-api'
 import '../api/domain-api'
+import '../api/audit-api'
 export default app;

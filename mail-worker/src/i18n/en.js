@@ -4,6 +4,7 @@ const en = {
 	regDisabled: 'Sign up is disabled',
 	emptyEmail: 'Email cannot be empty',
 	emptyAccountId: 'accountId cannot be empty',
+	rateLimited: 'Too many requests, please retry in {{seconds}} seconds',
 	resendOnlySent: 'Only sent emails can be resent',
 	noUserEmail: 'You do not have access to this email',
 	notExistEmail: 'Email not found',

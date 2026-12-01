@@ -10,6 +10,7 @@ import user from '../entity/user';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n.js';
 import emailUtils from '../utils/email-utils';
+import auditService from './audit-service';
 
 // 各域名可添加邮箱数：接受对象或 JSON 字符串，统一成 {域名: 正整数}，0/负数/非法值表示该域名不限
 function normalizeDomainAccountLimit(value) {
@@ -80,7 +81,7 @@ const roleService = {
 
 		await orm(c).insert(rolePerm).values(rolePermList).run();
 
-
+		await auditService.log(c, 'role:add', name, {roleId: roleRow.roleId, accountCount: params.accountCount, domainAccountLimit: params.domainAccountLimit});
 	},
 
 	async roleList(c) {
@@ -124,6 +125,7 @@ const roleService = {
 
 		await orm(c).update(role).set({...params, banEmail, availDomain}).where(eq(role.roleId, roleId)).run();
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();
+		await auditService.log(c, 'role:set', name, {roleId, accountCount: params.accountCount, domainAccountLimit: params.domainAccountLimit});
 
 		if (permIds.length > 0) {
 			const rolePermList = permIds.map(permId => ({ permId, roleId: roleId }));
@@ -152,6 +154,7 @@ const roleService = {
 
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();
 		await orm(c).delete(role).where(eq(role.roleId, roleId)).run();
+		await auditService.log(c, 'role:delete', roleRow.name, {roleId});
 
 	},
 

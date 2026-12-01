@@ -32,6 +32,7 @@ import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
 import suppressionService from './suppression-service';
 import r2Service from './r2-service';
+import rateLimitService from './rate-limit-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -442,6 +443,9 @@ const emailService = {
 			throw new BizError(t('noUserAccount'), 403);
 		}
 
+		// 重发同样计入发信限流
+		await rateLimitService.checkSend(c, accountRow.email, userId);
+
 		const receiveEmail = this.parseAddressList(emailRow.recipient);
 		if (receiveEmail.length === 0) {
 			throw new BizError(t('emptyEmail'));
@@ -670,6 +674,9 @@ const emailService = {
 		}
 
 		const domain = emailUtils.getDomain(accountRow.email);
+		// 发信限流：按邮箱每分钟、按用户每分钟各一层，防脚本刷量
+		await rateLimitService.checkSend(c, accountRow.email, userId);
+
 		// 域名对应的发件服务配置，provider 为 resend / mailtrap / ahasend / plunk
 		const providerConfig = sendProviders[domain];
 		const useCloudflareEmail = !!c.env.email;

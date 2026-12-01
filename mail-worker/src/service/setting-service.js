@@ -11,6 +11,7 @@ import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
 import sendProviderService from './send-provider-service';
+import auditService from './audit-service';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 
@@ -274,6 +275,9 @@ const settingService = {
 
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
+
+		// 只记录改了哪些字段，避免把 token 等敏感值写进日志
+		await auditService.log(c, 'setting:set', '', Object.keys(params).join(','));
 	},
 
 	// 各域名今天已发出的封数（KV 计数），用于设置页展示配额使用情况

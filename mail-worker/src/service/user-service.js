@@ -11,6 +11,7 @@ import emailService from './email-service';
 import dayjs from 'dayjs';
 import permService from './perm-service';
 import roleService from './role-service';
+import auditService from './audit-service';
 import emailUtils from '../utils/email-utils';
 import saltHashUtils from '../utils/crypto-utils';
 import constant from '../const/constant';
@@ -111,6 +112,8 @@ const userService = {
 	},
 
 	async delete(c, userId) {
+		const userRowForLog = await this.selectByIdIncludeDel(c, userId);
+		await auditService.log(c, 'user:delete', userRowForLog?.email || String(userId), { syncDelete: 'see-setting' });
 		const { syncDelete } = await settingService.query(c);
 		if (syncDelete === settingConst.syncDelete.OPEN) {
 			await this.physicsDelete(c, { userIds: String(userId) });
@@ -299,6 +302,8 @@ const userService = {
 		if (status === userConst.status.BAN) {
 			await c.env.kv.delete(KvConst.AUTH_INFO + userId);
 		}
+
+		await auditService.log(c, 'user:set-status', String(userId), { status });
 	},
 
 	async setType(c, params) {
@@ -317,6 +322,7 @@ const userService = {
 			.where(eq(user.userId, userId))
 			.run();
 
+		await auditService.log(c, 'user:set-type', String(userId), { type, roleName: roleRow.name });
 	},
 
 	async incrUserSendCount(c, quantity, userId) {
@@ -419,10 +425,12 @@ const userService = {
 
 	async resetSendCount(c, params) {
 		await orm(c).update(user).set({ sendCount: 0 }).where(eq(user.userId, params.userId)).run();
+		await auditService.log(c, 'user:reset-send', String(params.userId));
 	},
 
 	async restore(c, params) {
 		const { userId, type } = params
+		await auditService.log(c, 'user:restore', String(userId), { type });
 		await orm(c)
 			.update(user)
 			.set({ isDel: isDel.NORMAL })

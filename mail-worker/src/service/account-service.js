@@ -8,6 +8,7 @@ import account from '../entity/account';
 import { and, asc, eq, gt, inArray, count, sql, ne, or, lt, desc } from 'drizzle-orm';
 import {accountConst, isDel, settingConst} from '../const/entity-const';
 import settingService from './setting-service';
+import rateLimitService from './rate-limit-service';
 import turnstileService from './turnstile-service';
 import roleService from './role-service';
 import { t } from '../i18n/i18n';
@@ -16,6 +17,9 @@ import verifyRecordService from './verify-record-service';
 const accountService = {
 
 	async add(c, params, userId) {
+
+		// 添加邮箱频率限制（防脚本批量开号）
+		await rateLimitService.checkAddAccount(c, userId);
 
 		const { addEmailVerify , addEmail, manyEmail, addVerifyCount, minEmailPrefix, emailPrefixFilter } = await settingService.query(c);
 
