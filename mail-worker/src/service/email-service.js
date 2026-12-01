@@ -35,6 +35,7 @@ import r2Service from './r2-service';
 import rateLimitService from './rate-limit-service';
 import sendTaskService from './send-task-service';
 import emailFtsService from './email-fts-service';
+import labelService from './label-service';
 
 // 发件渠道标识，写入 email.provider，便于统计与回调校验
 const PROVIDER_INTERNAL = 'internal';
@@ -58,6 +59,7 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			labelId,
 		} = params;
 
 		size = Number(size);
@@ -106,6 +108,7 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			labelId,
 		});
 		const countFilters = this.emailListFilters({
 			userId,
@@ -117,6 +120,7 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			labelId,
 		});
 		const columns = full ? emailListColumns : emailBriefColumns;
 
@@ -181,6 +185,16 @@ const emailService = {
 			this.applyListText(list);
 		}
 
+		// 回填每封邮件的标签，供列表展示
+		try {
+			const labelMap = await labelService.mapByEmailIds(c, userId, list.map(item => item.emailId));
+			list.forEach(item => {
+				item.labels = labelMap[item.emailId] || [];
+			});
+		} catch (e) {
+			console.warn('attach labels failed: ' + (e?.message || e));
+		}
+
 		if (!latestEmail) {
 			latestEmail = {
 				emailId: 0,
@@ -238,6 +252,7 @@ const emailService = {
 		searchType,
 		startDate,
 		endDate,
+		labelId,
 	}) {
 		const conditions = [
 			eq(email.userId, userId),
@@ -292,6 +307,11 @@ const emailService = {
 					));
 				}
 			}
+		}
+
+		// 按标签过滤
+		if (Number(labelId) > 0) {
+			conditions.push(sql`${email.emailId} IN (SELECT email_id FROM email_label_rel WHERE label_id = ${Number(labelId)} AND user_id = ${userId})`);
 		}
 
 		const timeCond = this.createTimeCondition({ startDate, endDate, userId });

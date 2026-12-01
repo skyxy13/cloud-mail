@@ -26,4 +26,5 @@ import '../api/suppression-api'
 import '../api/domain-api'
 import '../api/audit-api'
 import '../api/att-api'
+import '../api/label-api'
 export default app;

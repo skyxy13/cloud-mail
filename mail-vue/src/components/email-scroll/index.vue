@@ -18,6 +18,15 @@
         <Icon v-perm="'email:delete'" class="icon delete" icon="fluent:mail-read-20-regular" width="21" height="21"
               v-if="getSelectedMailsIds().length > 0 && showUnread"
               @click="handleRead"/>
+        <el-select v-if="showLabelFilter" v-model="labelFilterId" size="small" clearable class="label-filter"
+                   :placeholder="t('labelFilter')" @change="refresh">
+          <el-option v-for="label in labels" :key="label.labelId" :value="label.labelId"
+                     :label="label.name + (label.emailCount ? ' (' + label.emailCount + ')' : '')"/>
+        </el-select>
+        <el-tooltip :content="t('labelManage')" effect="dark">
+          <Icon v-if="showLabelFilter" class="icon label-manage" icon="fluent:tag-20-regular" width="18" height="18"
+                @click="openLabelDialog(null)"/>
+        </el-tooltip>
       </div>
 
       <div class="header-right">
@@ -91,6 +100,13 @@
                       </span>
                     </span>
                     <span class="email-content" v-html="item.listHtml"></span>
+                  </div>
+                  <div class="label-chips" v-if="item.labels && item.labels.length">
+                    <span class="label-chip" v-for="label in item.labels" :key="label.labelId"
+                          :style="{borderColor: label.color || 'var(--el-border-color)', color: label.color || 'var(--el-text-color-regular)'}"
+                          @click.stop="filterByLabel(label)">
+                      {{ label.name }}
+                    </span>
                   </div>
                   <div class="user-info" v-if="showUserInfo">
                     <div class="user">
@@ -180,6 +196,14 @@
               </div>
             </template>
           </el-dropdown-item>
+          <el-dropdown-item v-if="showLabelFilter" @click="openLabelDialog(rightClickEmail)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="fluent:tag-20-regular" width="19" height="19"/>
+                <span>{{t('label')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
           <el-dropdown-item v-if="props.type === 'send' && canResend(rightClickEmail)" @click="resendRightClick">
             <template #default>
               <div class="right-dropdown-item">
@@ -239,6 +263,29 @@
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+
+    <el-dialog v-model="labelDialogShow" :title="labelEmail ? t('labelOfEmail') : t('labelManage')" width="420px">
+      <div class="label-dialog">
+        <div class="label-dialog-create">
+          <el-input v-model="newLabelName" size="small" :placeholder="t('labelNewPlaceholder')" :maxlength="20"
+                    @keyup.enter="createLabel"/>
+          <el-color-picker v-model="newLabelColor" size="small"/>
+          <el-button size="small" type="primary" :loading="labelLoading" @click="createLabel">{{ t('add') }}</el-button>
+        </div>
+        <div class="label-dialog-list">
+          <div class="label-dialog-row" v-for="label in labels" :key="label.labelId">
+            <el-checkbox v-if="labelEmail" :model-value="isLabelChecked(label.labelId)"
+                         @change="toggleLabel(label)"/>
+            <span class="label-dot" :style="{background: label.color || 'var(--el-color-primary)'}"/>
+            <span class="label-dialog-name">{{ label.name }}</span>
+            <span class="label-dialog-count">{{ label.emailCount || 0 }}</span>
+            <Icon class="label-dialog-del" icon="uiw:delete" width="15" height="15"
+                  @click="removeLabel(label)"/>
+          </div>
+          <div class="label-dialog-empty" v-if="labels.length === 0">{{ t('noData') }}</div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -255,6 +302,8 @@ import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
+import {ElMessageBox} from "element-plus";
+import {labelAdd, labelBind, labelDelete, labelList, labelUnbind} from "@/request/label.js";
 
 const props = defineProps({
   getEmailList: Function,
@@ -322,6 +371,8 @@ const loading = ref(false);
 const followLoading = ref(false);
 const noLoading = ref(false);
 const emailList = reactive([])
+// 标签筛选状态：setup 顶部会立刻调用 getEmailList()，必须早于此声明
+const labelFilterId = ref(null)
 const expandList = reactive([])
 const total = ref(0);
 const checkAll = ref(false);
@@ -541,6 +592,93 @@ function resendRightClick() {
   if (!canResend(rightClickEmail.value)) return
   props.resend?.(rightClickEmail.value)
 }
+
+// ===== 标签 =====
+const labels = ref([])
+const labelDialogShow = ref(false)
+const labelEmail = ref(null)
+const newLabelName = ref('')
+const newLabelColor = ref('#409EFF')
+const labelLoading = ref(false)
+// 收件箱/已发送/星标支持按标签过滤
+const showLabelFilter = computed(() => ['email', 'send', 'star'].includes(props.type))
+
+function labelIdsOfEmail(email) {
+  return (email?.labels || []).map(item => item.labelId)
+}
+
+function isLabelChecked(labelId) {
+  return labelIdsOfEmail(labelEmail.value).includes(labelId)
+}
+
+function loadLabels() {
+  if (!showLabelFilter.value) return Promise.resolve([])
+  return labelList().then(list => {
+    labels.value = list || []
+    return labels.value
+  }).catch(() => [])
+}
+
+function openLabelDialog(email) {
+  labelEmail.value = email || null
+  labelDialogShow.value = true
+  loadLabels()
+}
+
+function createLabel() {
+  const name = (newLabelName.value || '').trim()
+  if (!name) return
+  labelLoading.value = true
+  labelAdd({name, color: newLabelColor.value}).then(() => {
+    newLabelName.value = ''
+    return loadLabels()
+  }).then(() => {
+    if (labelEmail.value) {
+      const created = labels.value.find(item => item.name === name)
+      if (created) toggleLabel(created)
+    }
+  }).catch(() => {}).finally(() => {
+    labelLoading.value = false
+  })
+}
+
+function toggleLabel(label) {
+  if (!labelEmail.value) return
+  const emailId = labelEmail.value.emailId
+  const checked = isLabelChecked(label.labelId)
+  const request = checked ? labelUnbind(label.labelId, [emailId]) : labelBind(label.labelId, [emailId])
+
+  request.then(() => {
+    const current = (labelEmail.value.labels || []).filter(item => item.labelId !== label.labelId)
+    if (!checked) current.push({labelId: label.labelId, name: label.name, color: label.color})
+    labelEmail.value.labels = current
+
+    const row = emailList.find(item => item.emailId === emailId)
+    if (row) row.labels = current
+
+    label.emailCount = Math.max(0, (label.emailCount || 0) + (checked ? -1 : 1))
+  }).catch(() => {})
+}
+
+function removeLabel(label) {
+  ElMessageBox.confirm(t('labelDeleteConfirm', {name: label.name}), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => labelDelete(label.labelId)).then(() => {
+    if (labelFilterId.value === label.labelId) labelFilterId.value = null
+    return loadLabels()
+  }).then(() => {
+    refresh()
+  }).catch(() => {})
+}
+
+function filterByLabel(label) {
+  labelFilterId.value = label.labelId
+  refresh()
+}
+
+loadLabels()
 
 const handleContextmenu = (event, email) => {
 
@@ -872,7 +1010,7 @@ function getEmailList(refresh = false) {
   }
   let start = Date.now();
 
-  return props.getEmailList(emailId, queryParam.size).then(async data => {
+  return props.getEmailList(emailId, queryParam.size, { labelId: labelFilterId.value }).then(async data => {
     let end = Date.now();
     let duration = end - start;
     if (duration < 300 && !emailId) {
@@ -994,6 +1132,84 @@ function renderHighlight(value) {
 
 </script>
 <style lang="scss" scoped>
+.label-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.label-chip {
+  display: inline-block;
+  padding: 0 6px;
+  height: 18px;
+  line-height: 16px;
+  border: 1px solid;
+  border-radius: 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.label-filter {
+  width: 140px;
+  margin-left: 6px;
+}
+
+.label-manage {
+  margin-left: 6px;
+}
+
+.label-dialog-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.label-dialog-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.label-dialog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.label-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.label-dialog-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label-dialog-count {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.label-dialog-del {
+  cursor: pointer;
+  color: var(--el-text-color-secondary);
+}
+
+.label-dialog-empty {
+  padding: 20px 0;
+  text-align: center;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
 :deep(.search-hit) {
   background-color: var(--search-hit-background);
   color: inherit;
