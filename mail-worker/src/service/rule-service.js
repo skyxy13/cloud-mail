@@ -2,10 +2,8 @@ import { and, asc, eq } from 'drizzle-orm';
 import orm from '../entity/orm';
 import emailRule from '../entity/email-rule';
 import email from '../entity/email';
-import emailLabelRel from '../entity/email-label-rel';
 import labelService from './label-service';
 import starService from './star-service';
-import emailUtils from '../utils/email-utils';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
 
