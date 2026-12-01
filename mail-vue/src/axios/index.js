@@ -15,7 +15,37 @@ http.interceptors.request.use(config => {
     return config
 })
 
-http.interceptors.response.use((res) => {
+http.interceptors.response.use(async (res) => {
+
+        // 二进制响应（邮箱导出等 responseType=blob）不能走下面的 JSON 解包逻辑，
+        // 否则 Blob 会被当成 {code,message,data} 处理，导出直接失败。
+        if (res.config?.responseType === 'blob') {
+            const contentType = String(res.headers?.['content-type'] || '');
+
+            // 出错时服务端会返回 JSON（限流 429、参数错误等），要还原成业务错误提示
+            if (contentType.includes('application/json')) {
+                let payload = null;
+                try {
+                    payload = JSON.parse(await res.data.text());
+                } catch (e) {
+                    payload = null;
+                }
+
+                if (payload?.message) {
+                    ElMessage({
+                        message: payload.message,
+                        type: 'error',
+                        plain: true,
+                        grouping: true,
+                        repeatNum: -4
+                    });
+                }
+
+                return Promise.reject(payload || res);
+            }
+
+            return res;
+        }
 
         return new Promise((resolve, reject) => {
 
