@@ -178,7 +178,8 @@ const turnstileContainerKey = ref(0)
 let first = true
 const addForm = reactive({
   email: '',
-  suffix: settingStore.domainList[0]
+  // 设置还没加载时 domainList 可能是 undefined，取不到就留空，等 watch 补齐
+  suffix: settingStore.domainList?.[0] || ''
 })
 let skeletonRows = 10
 const queryParams = {
@@ -192,11 +193,11 @@ if (hasPerm('account:query')) {
 }
 
 watch(() => accountStore.changeUserAccountName, () => {
-  accounts[0].name = accountStore.changeUserAccountName
+  if (accounts[0]) accounts[0].name = accountStore.changeUserAccountName
 })
 
 watch(() => settingStore.domainList, (list) => {
-  if (!addForm.suffix && list.length > 0) {
+  if (!addForm.suffix && list?.length > 0) {
     addForm.suffix = list[0]
   }
 }, {immediate: true})
@@ -365,7 +366,7 @@ function changeAccount(account) {
 }
 
 function add() {
-  addForm.suffix = addForm.suffix || settingStore.domainList[0]
+  addForm.suffix = addForm.suffix || settingStore.domainList?.[0] || ''
   showAdd.value = true
   setTimeout(() => {
     addRef.value.focus()
@@ -430,7 +431,7 @@ function getAccountList() {
     if (list.length < queryParams.size) {
       noLoading.value = true
     }
-    if (accounts.length === 0) {
+    if (accounts.length === 0 && list[0]) {
       accountStore.currentAccount = list[0]
     }
 

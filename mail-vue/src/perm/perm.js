@@ -3,7 +3,8 @@ import {useUserStore} from "@/store/user.js";
 export default {
     mounted(el, binding) {
         const userStore = useUserStore();
-        const permKeys = userStore.user.permKeys;
+        // 用户信息还没加载到（登录接口失败、数据库正在迁移等）时不能直接 .includes，否则抛 TypeError 中断渲染
+        const permKeys = userStore.user?.permKeys || [];
         const value = binding.value;
 
         if (permKeys.includes('*')) {
@@ -21,12 +22,13 @@ export default {
 }
 
 export function hasPerm(permKey) {
-    const {permKeys} = useUserStore().user;
+    const permKeys = useUserStore().user?.permKeys || [];
     return permKeys.includes('*') || permKeys.includes(permKey);
 }
 
 
-export function permsToRouter(permKeys) {
+export function permsToRouter(rawPermKeys) {
+    const permKeys = rawPermKeys || [];
     const routerList = []
     Object.keys(routers).forEach(perm => {
         if (permKeys.includes(perm) || permKeys.includes('*')) {

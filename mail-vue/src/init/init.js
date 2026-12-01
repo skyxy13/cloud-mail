@@ -48,11 +48,20 @@ export async function init() {
                 return null;
             });
 
-            const [s, user] = await Promise.all([websiteConfig(), userPromise]);
+            // 数据库正在迁移时这些接口会 503，别让它变成未捕获的 promise 异常
+            const [s, user] = await Promise.all([
+                websiteConfig().catch(e => {
+                    console.warn('load website config failed:', e?.message || e);
+                    return null;
+                }),
+                userPromise
+            ]);
             setting = s;
-            settingStore.settings = setting;
-            settingStore.domainList = setting.domainList;
-            document.title = setting.title;
+            if (setting) {
+                settingStore.settings = setting;
+                settingStore.domainList = setting.domainList || [];
+                document.title = setting.title;
+            }
 
             if (user) {
                 accountStore.currentAccountId = user.account.accountId;

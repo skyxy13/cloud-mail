@@ -264,7 +264,8 @@ function clickLogout() {
 }
 
 function formatName(email) {
-  return email[0]?.toUpperCase() || ''
+  // user.email 还没加载到（登录接口失败 / 数据库迁移中）时不能直接取下标
+  return String(email ?? '')[0]?.toUpperCase() || ''
 }
 
 function isInsideUserCard(target) {

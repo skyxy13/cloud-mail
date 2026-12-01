@@ -346,7 +346,7 @@ function openContacts(target = 'receive') {
   showContacts.value = true
   nextTick(() => {
     form[targetAddressKey()].forEach(item => {
-      if (writerStore.sendRecipientRecord.includes(item)) {
+      if ((writerStore.sendRecipientRecord || []).includes(item)) {
         contactsTabRef.value.toggleRowSelection({email: item});
       }
     })
@@ -377,7 +377,7 @@ function chooseContact() {
   })
 
   form[key] = form[key].filter(item => {
-    return contactList.includes(item) || !writerStore.sendRecipientRecord.includes(item);
+    return contactList.includes(item) || !(writerStore.sendRecipientRecord || []).includes(item);
   });
 
   showContacts.value = false
@@ -406,7 +406,7 @@ function suggestChange(target, value) {
 
 function updateSuggest(target, value) {
   const field = suggestFieldMap[target]
-  const list = writerStore.sendRecipientRecord.filter(item => value && !form[field].includes(item) && item.startsWith(value)).slice(0, 10)
+  const list = (writerStore.sendRecipientRecord || []).filter(item => value && !form[field].includes(item) && item.startsWith(value)).slice(0, 10)
   suggestListMap[target].value = list
 
   if (!suggestOpen[target] && list.length > 0) {
