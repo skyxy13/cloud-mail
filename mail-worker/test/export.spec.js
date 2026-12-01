@@ -64,6 +64,24 @@ describe('mailbox export', () => {
 		expect(data.content).toContain('To: b@outside-test.com');
 	});
 
+	it('exports a store-only zip with one .eml per message', async () => {
+		const data = await exportService.toZip(c, {accountId: accountRow.accountId, type: 0}, userRow.userId);
+		expect(data.count).toBe(1);
+		expect(data.filename.endsWith('.zip')).toBe(true);
+		// ZIP 魔数 PK\x03\x04
+		expect(Array.from(data.bytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+	});
+
+	it('supports paging with startId', async () => {
+		const first = await exportService.toMbox(c, {accountId: accountRow.accountId, type: 0, limit: 1}, userRow.userId);
+		expect(first.count).toBe(1);
+		expect(first.hasMore).toBe(false);
+		expect(first.lastId).toBeGreaterThan(0);
+
+		const next = await exportService.toMbox(c, {accountId: accountRow.accountId, type: 0, startId: first.lastId}, userRow.userId);
+		expect(next.count).toBe(0);
+	});
+
 	it('ignores mailboxes owned by other users', async () => {
 		const data = await exportService.toMbox(c, {accountId: accountRow.accountId, type: 0}, 987654);
 		expect(data.count).toBe(0);

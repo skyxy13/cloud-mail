@@ -1,6 +1,7 @@
 import app from '../hono/hono';
 import emailService from '../service/email-service';
 import exportService from '../service/export-service';
+import emailFtsService from '../service/email-fts-service';
 import rateLimitService from '../service/rate-limit-service';
 import auditService from '../service/audit-service';
 import sendTaskService from '../service/send-task-service';
@@ -66,19 +67,50 @@ app.delete('/email/task/delete', async (c) => {
 // 导出邮箱为 mbox（最多 500 封），权限沿用 email:query
 app.get('/email/export', async (c) => {
 	const userId = userContext.getUserId(c);
+	const query = c.req.query();
 	// 导出比较重，限制每个用户 10 分钟最多 3 次
 	await rateLimitService.check(c, 'email-export', String(userId), 3, 600);
-	const data = await exportService.toMbox(c, c.req.query(), userId);
-	await auditService.log(c, 'email:export', 'accountId=' + (c.req.query('accountId') || ''), {count: data.count});
+
+	// format=zip 导出每封一个 .eml 的压缩包；默认 mbox
+	if (query.format === 'zip') {
+		const data = await exportService.toZip(c, query, userId);
+		await auditService.log(c, 'email:export', 'accountId=' + (query.accountId || ''), {count: data.count, format: 'zip'});
+		return new Response(data.bytes, {
+			headers: {
+				'content-type': 'application/zip',
+				'content-disposition': `attachment; filename="mailbox.zip"; filename*=UTF-8''${encodeURIComponent(data.filename)}`,
+				'x-export-count': String(data.count),
+				'x-export-last-id': String(data.lastId),
+				'x-export-has-more': data.hasMore ? '1' : '0'
+			}
+		});
+	}
+
+	const data = await exportService.toMbox(c, query, userId);
+	await auditService.log(c, 'email:export', 'accountId=' + (query.accountId || ''), {count: data.count});
 	const asciiName = 'mailbox.mbox';
 	return new Response(data.content, {
 		headers: {
 			'content-type': 'application/mbox; charset=utf-8',
 			'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(data.filename)}`,
 			'x-export-count': String(data.count),
-			'x-export-limit': String(data.maxMessages)
+			'x-export-limit': String(data.maxMessages),
+			'x-export-last-id': String(data.lastId),
+			'x-export-has-more': data.hasMore ? '1' : '0'
 		}
 	});
+});
+
+// 重建全文索引（管理员手动触发，分批推进）
+app.post('/email/fts/rebuild', async (c) => {
+	const user = userContext.getUser(c);
+	if (user.email !== c.env.admin) {
+		return c.json(result.err('仅管理员可执行'));
+	}
+
+	const params = await c.req.json().catch(() => ({}));
+	const handled = await emailFtsService.rebuild(c, Number(params.maxRows) || 2000);
+	return c.json(result.ok({handled}));
 });
 
 // 重发某条已发送邮件（失败 / 退信后可重试）

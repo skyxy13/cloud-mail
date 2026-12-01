@@ -51,10 +51,17 @@
             </div>
           </div>
         </el-popover>
-        <el-tooltip v-if="['email', 'send'].includes(props.type)" :content="t('exportMailbox')" effect="dark">
-          <Icon class="icon export-mailbox" icon="fluent:arrow-download-24-regular" width="18" height="18"
-                @click="exportMailbox"/>
-        </el-tooltip>
+        <el-dropdown v-if="['email', 'send'].includes(props.type)" trigger="click" @command="exportMailbox">
+          <span class="advanced-filter-trigger" :title="t('exportMailbox')">
+            <Icon class="icon export-mailbox" icon="fluent:arrow-download-24-regular" width="18" height="18"/>
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="mbox">{{ t('exportMbox') }}</el-dropdown-item>
+              <el-dropdown-item command="zip">{{ t('exportZip') }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-tooltip :content="t('labelManage')" effect="dark">
           <Icon v-if="showLabelFilter" class="icon label-manage" icon="fluent:tag-20-regular" width="18" height="18"
                 @click="openLabelDialog(null)"/>
@@ -640,27 +647,53 @@ function resendRightClick() {
 }
 
 // 导出当前邮箱为 mbox
-function exportMailbox() {
+async function exportMailbox(format = 'mbox') {
   const accountId = accountStore.currentAccountId
   if (!accountId) return
 
-  ElMessageBox.confirm(t('exportConfirm'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning'
-  }).then(async () => {
-    const type = props.type === 'send' ? 1 : 0
-    const response = await emailExport(accountId, type)
-    const blob = new Blob([response.data], {type: 'application/mbox'})
-    const count = response.headers?.['x-export-count'] || ''
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'mailbox-' + (type === 1 ? 'sent' : 'inbox') + '.mbox'
-    link.click()
-    URL.revokeObjectURL(url)
-    ElMessage({message: t('exportSuccess', {count: count || '-'}), type: 'success', plain: true})
-  }).catch(() => {})
+  try {
+    await ElMessageBox.confirm(t('exportConfirm'), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    })
+  } catch (e) {
+    return
+  }
+
+  const type = props.type === 'send' ? 1 : 0
+  const suffix = type === 1 ? 'sent' : 'inbox'
+  const blobType = format === 'zip' ? 'application/zip' : 'application/mbox'
+  const ext = format === 'zip' ? 'zip' : 'mbox'
+
+  // 分批导出：按 x-export-has-more 继续取，最多 10 批避免无上限流量
+  let startId = 0
+  let batch = 0
+  let total = 0
+
+  while (batch < 10) {
+    const response = await emailExport(accountId, type, {format, startId})
+    const count = Number(response.headers?.['x-export-count'] || 0)
+    total += count
+
+    if (count > 0) {
+      const blob = new Blob([response.data], {type: blobType})
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'mailbox-' + suffix + (batch === 0 ? '' : '-' + (batch + 1)) + '.' + ext
+      link.click()
+      URL.revokeObjectURL(url)
+    }
+
+    const hasMore = response.headers?.['x-export-has-more'] === '1'
+    startId = Number(response.headers?.['x-export-last-id'] || 0)
+    batch++
+
+    if (!hasMore || !startId || count === 0) break
+  }
+
+  ElMessage({message: t('exportSuccess', {count: total}), type: 'success', plain: true})
 }
 
 // ===== 标签 =====

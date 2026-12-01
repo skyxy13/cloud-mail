@@ -21,8 +21,14 @@ export function emailRead(emailIds) {
 }
 
 // 导出邮箱为 mbox（返回完整 response，便于读取 x-export-count 头）
-export function emailExport(accountId, type) {
-    return http.get('/email/export', {params: {accountId, type}, responseType: 'blob', noMsg: true, timeout: 120000})
+export function emailExport(accountId, type, options = {}) {
+    const {format = 'mbox', startId = 0, limit} = options
+    return http.get('/email/export', {
+        params: {accountId, type, format, startId, limit},
+        responseType: 'blob',
+        noMsg: true,
+        timeout: 180000
+    })
 }
 
 // 重发某条已发送邮件（失败/退信后重试）

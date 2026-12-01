@@ -66,6 +66,27 @@ describe('storage cleanup', () => {
 		expect(deleted).not.toContain(oldMail.emailId);
 	});
 
+	it('cleans unused attachment objects regardless of storage type', async () => {
+		const {attConst} = await import('../src/const/entity-const');
+		const {default: attService} = await import('../src/service/att-service');
+
+		await orm(c).insert(att).values({
+			emailId: 0, accountId: accountRow.accountId, userId: accountRow.userId,
+			key: 'orphan-key-1', filename: 'orphan.bin', size: 100, mimeType: 'application/octet-stream',
+			type: 0, status: attConst.status.UNUSED
+		}).run();
+
+		// 把创建时间改到 48 小时前
+		await env.db.prepare('UPDATE attachments SET create_time = datetime(\'now\', \'-48 hours\') WHERE key = ?')
+			.bind('orphan-key-1').run();
+
+		const removed = await attService.cleanUnused(c, 24);
+		expect(removed).toBeGreaterThanOrEqual(1);
+
+		const left = await env.db.prepare('SELECT att_id FROM attachments WHERE key = ?').bind('orphan-key-1').all();
+		expect((left.results || []).length).toBe(0);
+	});
+
 	it('deletes a single message by id', async () => {
 		const num = await storageService.cleanup(c, {accountId: accountRow.accountId, emailIds: [oldMail.emailId]});
 		expect(num).toBe(1);

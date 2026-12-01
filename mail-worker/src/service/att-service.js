@@ -63,10 +63,45 @@ const attService = {
 	},
 
 	// 清理没人用的临时上传（保留 24 小时）
+	// 清理库里标记为未使用（UNUSED）且超过 keepHours 的附件对象：
+	// 这条路径对 KV / R2 / S3 都有效，因为对象 key 都在 attachments 表里
+	async cleanUnused(c, keepHours = 24) {
+		try {
+			const rows = await c.env.db.prepare(
+				`SELECT att_id, key FROM attachments
+				 WHERE status = ? AND datetime(create_time) <= datetime('now', ?)
+				 LIMIT 500`
+			).bind(attConst.status.UNUSED, '-' + Math.max(1, keepHours) + ' hours').all();
+
+			const list = rows.results || [];
+			if (list.length === 0) return 0;
+
+			for (const row of list) {
+				try {
+					await r2Service.delete(c, row.key);
+				} catch (e) {
+					// 对象可能已经不存在，继续删记录
+				}
+			}
+
+			await c.env.db.batch(list.map(row =>
+				c.env.db.prepare('DELETE FROM attachments WHERE att_id = ?').bind(row.att_id)
+			));
+
+			return list.length;
+		} catch (e) {
+			console.warn('clean unused attachments failed: ' + (e?.message || e));
+			return 0;
+		}
+	},
+
 	async cleanTemp(c, keepHours = 24) {
 		try {
+			// 先按库记录清理（KV/S3/R2 通用）
+			const unused = await this.cleanUnused(c, keepHours);
+
 			const storageType = await r2Service.storageType(c);
-			if (storageType !== 'R2' || !c.env.r2) return 0;
+			if (storageType !== 'R2' || !c.env.r2) return unused;
 
 			const deadline = Date.now() - keepHours * 60 * 60 * 1000;
 			let cursor;
@@ -82,7 +117,7 @@ const attService = {
 				cursor = page.truncated ? page.cursor : undefined;
 			} while (cursor);
 
-			return removed;
+			return unused + removed;
 		} catch (e) {
 			console.warn('clean temp attachments failed: ' + (e?.message || e));
 			return 0;

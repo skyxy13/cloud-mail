@@ -1,4 +1,4 @@
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import orm from '../entity/orm';
 import email from '../entity/email';
 import account from '../entity/account';
@@ -125,7 +125,114 @@ const exportService = {
 		return map;
 	},
 
+	// 简易 store-only ZIP（无压缩），用于把 .eml 打包下载
+	buildZip(files) {
+		const encoder = new TextEncoder();
+		const crcTable = (() => {
+			const table = new Uint32Array(256);
+			for (let i = 0; i < 256; i++) {
+				let c = i;
+				for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+				table[i] = c >>> 0;
+			}
+			return table;
+		})();
+
+		const crc32 = (bytes) => {
+			let crc = 0xFFFFFFFF;
+			for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
+			return (crc ^ 0xFFFFFFFF) >>> 0;
+		};
+
+		const chunks = [];
+		const central = [];
+		let offset = 0;
+
+		for (const file of files) {
+			const nameBytes = encoder.encode(file.name);
+			const data = encoder.encode(file.content);
+			const crc = crc32(data);
+
+			const local = new Uint8Array(30 + nameBytes.length);
+			const view = new DataView(local.buffer);
+			view.setUint32(0, 0x04034b50, true);
+			view.setUint16(4, 20, true);
+			view.setUint16(6, 0x0800, true);
+			view.setUint16(8, 0, true);
+			view.setUint16(10, 0, true);
+			view.setUint16(12, 0, true);
+			view.setUint32(14, crc, true);
+			view.setUint32(18, data.length, true);
+			view.setUint32(22, data.length, true);
+			view.setUint16(26, nameBytes.length, true);
+			view.setUint16(28, 0, true);
+			local.set(nameBytes, 30);
+
+			chunks.push(local, data);
+
+			const cd = new Uint8Array(46 + nameBytes.length);
+			const cdView = new DataView(cd.buffer);
+			cdView.setUint32(0, 0x02014b50, true);
+			cdView.setUint16(4, 20, true);
+			cdView.setUint16(6, 20, true);
+			cdView.setUint16(8, 0x0800, true);
+			cdView.setUint16(10, 0, true);
+			cdView.setUint16(12, 0, true);
+			cdView.setUint16(14, 0, true);
+			cdView.setUint32(16, crc, true);
+			cdView.setUint32(20, data.length, true);
+			cdView.setUint32(24, data.length, true);
+			cdView.setUint16(28, nameBytes.length, true);
+			cdView.setUint16(30, 0, true);
+			cdView.setUint16(32, 0, true);
+			cdView.setUint16(34, 0, true);
+			cdView.setUint16(36, 0, true);
+			cdView.setUint32(38, 0, true);
+			cdView.setUint32(42, offset, true);
+			cd.set(nameBytes, 46);
+			central.push(cd);
+
+			offset += local.length + data.length;
+		}
+
+		const centralSize = central.reduce((sum, item) => sum + item.length, 0);
+		const end = new Uint8Array(22);
+		const endView = new DataView(end.buffer);
+		endView.setUint32(0, 0x06054b50, true);
+		endView.setUint16(8, files.length, true);
+		endView.setUint16(10, files.length, true);
+		endView.setUint32(12, centralSize, true);
+		endView.setUint32(16, offset, true);
+
+		const total = offset + centralSize + end.length;
+		const out = new Uint8Array(total);
+		let pos = 0;
+		for (const chunk of [...chunks, ...central, end]) {
+			out.set(chunk, pos);
+			pos += chunk.length;
+		}
+
+		return out;
+	},
+
 	// 导出某个邮箱（收件箱 / 已发送）为 mbox，最多 500 封
+	// 导出为 zip（每封一个 .eml，附件内联）
+	async toZip(c, params, userId) {
+		const data = await this.toMbox(c, params, userId);
+		const files = data.rows.map(row => {
+			const boundary = '----cloudmail-' + row.emailId + '-' + Date.now();
+			return {
+				name: 'mail-' + row.emailId + '.eml',
+				content: this.toMessage(row, data.attachments[row.emailId] || [], boundary)
+			};
+		});
+
+		const zip = this.buildZip(files);
+		const filename = data.filename.replace(/\.mbox$/, '') + '.zip';
+
+		return {filename, bytes: zip, count: data.count, lastId: data.lastId, hasMore: data.hasMore};
+	},
+
 	async toMbox(c, params, userId) {
 		const accountId = Number(params.accountId);
 		const type = Number(params.type) === 1 ? emailConst.type.SEND : emailConst.type.RECEIVE;
@@ -133,22 +240,33 @@ const exportService = {
 
 		if (!accountId) throw new Error('accountId required');
 
+		// 分批导出：传 startId 从该 id 之后继续取
+		const conditions = [
+			eq(email.userId, userId),
+			eq(email.accountId, accountId),
+			eq(email.type, type),
+			eq(email.isDel, isDel.NORMAL),
+			eq(account.isDel, isDel.NORMAL)
+		];
+
+		if (Number(params.startId) > 0) {
+			conditions.push(gt(email.emailId, Number(params.startId)));
+		}
+
+		// 多取一条用来判断是否还有下一批
 		const rows = await orm(c).select({
 			emailId: email.emailId, sendEmail: email.sendEmail, name: email.name, subject: email.subject,
 			content: email.content, text: email.text, recipient: email.recipient, cc: email.cc, bcc: email.bcc,
 			createTime: email.createTime
 		}).from(email)
 			.innerJoin(account, eq(account.accountId, email.accountId))
-			.where(and(
-				eq(email.userId, userId),
-				eq(email.accountId, accountId),
-				eq(email.type, type),
-				eq(email.isDel, isDel.NORMAL),
-				eq(account.isDel, isDel.NORMAL)
-			))
+			.where(and(...conditions))
 			.orderBy(asc(email.emailId))
-			.limit(limit)
+			.limit(limit + 1)
 			.all();
+
+		const hasMore = rows.length > limit;
+		if (hasMore) rows.length = limit;
 
 		const attachments = await this.loadAttachments(c, rows.map(row => row.emailId));
 
@@ -168,7 +286,18 @@ const exportService = {
 		const filename = (emailRow?.email || 'mailbox').replace(/[^a-zA-Z0-9._-]/g, '_')
 			+ '-' + (type === emailConst.type.SEND ? 'sent' : 'inbox') + '-' + dayjs().format('YYYYMMDD') + '.mbox';
 
-		return { filename, content: chunks.join(''), count: rows.length, maxMessages: MAX_MESSAGES };
+		const lastId = rows.length > 0 ? rows[rows.length - 1].emailId : 0;
+
+		return {
+			filename,
+			content: chunks.join(''),
+			count: rows.length,
+			maxMessages: MAX_MESSAGES,
+			lastId,
+			hasMore,
+			rows,
+			attachments
+		};
 	}
 };
 
