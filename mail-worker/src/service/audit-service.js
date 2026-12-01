@@ -6,9 +6,10 @@ import auditLog from '../entity/audit-log';
 const auditService = {
 
 	// 写日志失败不影响主流程
-	async log(c, action, target, detail) {
+	async log(c, action, target, detail, actor) {
 		try {
-			const user = c.get?.('user') || {};
+			// 登录等场景还没有 c.get('user')，允许显式传入操作人
+			const user = actor && (actor.email || actor.userId) ? actor : (c.get?.('user') || {});
 			const ip = c.req?.header?.('cf-connecting-ip')
 				|| c.req?.header?.('x-real-ip')
 				|| (c.req?.header?.('x-forwarded-for') || '').split(',')[0].trim()

@@ -48,6 +48,15 @@ describe('audit log', () => {
 		expect(logs.some(item => item.target === code)).toBe(true);
 	});
 
+	it('记录显式传入的操作人（登录阶段还没有 c.get user）', async () => {
+		const c = makeContext({});
+		await auditService.log(c, 'login:success', 'someone@example.com', {device: 'Chrome'}, {userId: 42, email: 'someone@example.com'});
+
+		const rows = await auditService.list(c, {size: 5, action: 'login:'});
+		expect(rows[0].userId).toBe(42);
+		expect(rows[0].email).toBe('someone@example.com');
+	});
+
 	it('never throws when logging fails', async () => {
 		const broken = {...makeContext(), env: {}};
 		await expect(auditService.log(broken, 'x:y', 'z')).resolves.toBeUndefined();

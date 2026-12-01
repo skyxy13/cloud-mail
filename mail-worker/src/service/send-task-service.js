@@ -193,8 +193,19 @@ const sendTaskService = {
 				}
 
 				await emailService.send(c, params, task.userId);
+
+				// 大群发最后一批：把进度补满，界面显示 x/x 而不是 (x-n)/x
+				if (params.bulk) {
+					params.sent = params.total || (params.sent || 0) + (params.receiveEmail || []).length;
+					params.receiveEmail = [];
+				}
+
 				await orm(c).update(sendTask).set({
-					status: STATUS.DONE, attempts: task.attempts + 1, error: '', updateTime: sql`CURRENT_TIMESTAMP`
+					status: STATUS.DONE,
+					attempts: task.attempts + 1,
+					error: '',
+					payload: JSON.stringify(params),
+					updateTime: sql`CURRENT_TIMESTAMP`
 				}).where(eq(sendTask.taskId, task.taskId)).run();
 				handled++;
 			} catch (e) {

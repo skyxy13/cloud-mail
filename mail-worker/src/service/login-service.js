@@ -275,7 +275,8 @@ const loginService = {
 			tag: 'login-alert'
 		}).catch(() => 0);
 
-		await auditService.log(c, 'login:new-device', userRow.email, {browser: ua.browser, os: ua.os, ip});
+		await auditService.log(c, 'login:new-device', userRow.email, {browser: ua.browser, os: ua.os, ip},
+			{userId: userRow.userId, email: userRow.email});
 
 		return true;
 	},
@@ -327,14 +328,14 @@ const loginService = {
 			const locked = await c.env.kv.get(lockKey);
 			if (locked) {
 				const left = Math.max(1, Math.ceil((Number(locked) - Date.now()) / 60000));
-				await auditService.log(c, 'login:locked', String(email), {minutes: left});
+				await auditService.log(c, 'login:locked', String(email), {minutes: left}, {email: String(email)});
 				throw new BizError(t('loginLocked', {minutes: left}), 403);
 			}
 		}
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password) && !noVerifyPwd) {
 			await this.recordLoginFail(c, email);
-			await auditService.log(c, 'login:fail', String(email), {reason: 'password'});
+			await auditService.log(c, 'login:fail', String(email), {reason: 'password'}, {email: String(email)});
 			throw new BizError(t('IncorrectPwd'));
 		}
 
@@ -354,12 +355,12 @@ const loginService = {
 				: false;
 
 			if (!okTotp && !okRecovery) {
-				await auditService.log(c, 'login:totp-fail', String(email));
+				await auditService.log(c, 'login:totp-fail', String(email), '', {email: String(email)});
 				throw new BizError(t('totpCodeInvalid'), 401);
 			}
 
 			if (okRecovery) {
-				await auditService.log(c, 'login:recovery-code', String(email));
+				await auditService.log(c, 'login:recovery-code', String(email), '', {email: String(email)});
 			}
 		}
 
@@ -413,7 +414,9 @@ const loginService = {
 		// 新设备登录提醒（同设备不重复打扰）
 		await this.checkNewDevice(c, userRow).catch(e => console.warn('new device check failed: ' + (e?.message || e)));
 
-		await auditService.log(c, 'login:success', String(email), {device: reqUtils.getUserAgent(c).browser});
+		await auditService.log(c, 'login:success', String(email),
+			{device: reqUtils.getUserAgent(c).browser},
+			{userId: userRow.userId, email: String(email)});
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userRow.userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 		return { token: jwt };
