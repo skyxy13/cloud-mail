@@ -40,6 +40,23 @@ describe('cron auto migrate', () => {
 		expect((tables.results || []).length).toBe(4);
 	});
 
+	it('短词索引为空时定时任务会补建（保证 2 字中文能搜历史邮件）', async () => {
+		const c = makeContext();
+		// 造一封邮件并清空短词索引
+		const userRow = await env.db.prepare("insert into user (email, password, salt, type) values ('cron-fts@example.com','x','s',1) returning user_id").first();
+		await env.db.prepare(
+			"insert into email (send_email, name, user_id, account_id, subject, text, content, recipient, cc, bcc, type, status, is_del, unread, create_time) " +
+			"values ('a@outside-test.com','a',?,0,'季度合同','季度合同','<p>季度合同</p>','[]','[]','[]',0,0,0,0,'2026-01-01 00:00:00')"
+		).bind(userRow.user_id).run();
+		await env.db.prepare('delete from email_fts_short').run();
+
+		await worker.scheduled({ cron: '0 * * * *' }, env, { waitUntil() {} });
+
+		const n = await env.db.prepare('select count(*) as n from email_fts_short').first();
+		expect(Number(n.n)).toBeGreaterThan(0);
+		expect(c).toBeTruthy();
+	});
+
 	it('未初始化（KV 无 setting）时不会自动建库，避免空密码管理员', async () => {
 		const kvKey = KvConst.SETTING;
 		const backup = await env.kv.get(kvKey, { type: 'json' });

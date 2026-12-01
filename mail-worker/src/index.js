@@ -13,6 +13,7 @@ import attService from './service/att-service';
 import sendTaskService from './service/send-task-service';
 import alertService from './service/alert-service';
 import { dbInit } from './init/init';
+import emailFtsService from './service/email-fts-service';
 import constant from './const/constant';
 import KvConst from './const/kv-const';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
@@ -70,6 +71,20 @@ export default {
 			}
 		} catch (e) {
 			console.warn('cron auto migrate failed: ' + (e?.message || e));
+		}
+
+		// 短词（bigram）索引为空但库里有邮件时补建一次，保证 2 字中文也能搜到历史邮件
+		try {
+			const shortCount = await env.db.prepare('select count(*) as n from email_fts_short').first();
+			if (Number(shortCount?.n) === 0) {
+				const mailCount = await env.db.prepare('select count(*) as n from email').first();
+				if (Number(mailCount?.n) > 0) {
+					const handled = await emailFtsService.rebuild({ env }, 5000);
+					console.log('cron fts short index rebuilt: ' + handled);
+				}
+			}
+		} catch (e) {
+			console.warn('cron fts short rebuild skipped: ' + (e?.message || e));
 		}
 
 		// 付费 plan 可配 */5 精确扫描；免费 plan cron 最小间隔 1 小时，
