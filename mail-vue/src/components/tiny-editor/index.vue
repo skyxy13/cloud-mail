@@ -143,7 +143,20 @@ function loadEditorScript(index) {
   const script = document.createElement('script');
   script.src = source.src;
   script.async = true;
+
+  // 请求既没 load 也没 error（被墙、DNS 黑洞、代理卡住）时会一直转圈，这里兜底超时换下一个源
+  const loadTimer = setTimeout(() => {
+    script.onload = null;
+    script.onerror = null;
+    try { script.remove(); } catch (e) { /* ignore */ }
+    showLoading.value = false;
+    loadError.value = 'timeout:' + source.name;
+    console.warn('富文本编辑器脚本加载超时：' + source.name);
+    loadEditorScript(index + 1);
+  }, 6000);
+
   script.onload = () => {
+    clearTimeout(loadTimer);
     showLoading.value = false;
     if (!safeInit(source)) {
       loadError.value = 'init:' + source.name;
@@ -156,6 +169,7 @@ function loadEditorScript(index) {
     }
   };
   script.onerror = () => {
+    clearTimeout(loadTimer);
     showLoading.value = false;
     loadError.value = 'load:' + source.name;
     console.warn('富文本编辑器脚本加载失败：' + source.name);
@@ -192,9 +206,20 @@ function enableFallback() {
   fallbackContent.value = props.defValue || '';
 }
 
+let initWatchdog = 0;
+
 function createEditor(source) {
   // CDN 来源：语言包和皮肤都跟着 CDN 走（npm 包里没有中文语言包，退回英文）
   const cdnAssets = !source?.localAssets;
+  // 初始化兜底：attachment/skin 等资源取不到时 tinymce 的 init 事件不会触发，这里超时就降级
+  clearTimeout(initWatchdog);
+  initWatchdog = setTimeout(() => {
+    if (isInitialized.value) return;
+    console.warn('富文本编辑器初始化超时，降级为纯文本框：' + (source?.name || ''));
+    loadError.value = 'initTimeout:' + (source?.name || '');
+    try { window.tinymce?.remove?.(); } catch (e) { /* ignore */ }
+    enableFallback();
+  }, 12000);
   window.tinymce.init({
     selector: `#${props.editorId}`,
     base_url: source?.baseUrl,
@@ -223,9 +248,11 @@ function createEditor(source) {
     setup: (ed) => {
       editor.value = ed;
       ed.on('init', () => {
+        clearTimeout(initWatchdog);
         loadFailed.value = false;
         ed.setContent(props.defValue);
         isInitialized.value = true;
+        showLoading.value = false;
       });
       ed.on('input change', () => {
         const content = ed.getContent();
@@ -287,6 +314,7 @@ function getContent() {
 
 
 function destroyEditor() {
+  clearTimeout(initWatchdog);
   if (editor.value) {
     editor.value.destroy();
     editor.value = null;
